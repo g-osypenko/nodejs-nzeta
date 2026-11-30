@@ -68,6 +68,7 @@ npm run dev
 | `npm run db:up` / `db:down` / `db:reset`      | Підняти / зупинити / перестворити локальну БД                             |
 | `npm run db:migrate [-- --phase=…]`           | Міграції: усі фази або одна (`schema` / `data` / `indexes`), ADR 0007     |
 | `npm run db:seed [-- --users=N --licenses=N]` | Демо-дані (детерміновані, ідемпотентні) — окремо від міграцій             |
+| `npm run test:all` (= `make test`)            | Усі рівні однією командою: збірка + unit + integration + e2e (Docker)     |
 | `npm test`                                    | Unit-тести (без Docker, < 1 с; запускаються в pre-push)                   |
 | `npm run test:integration`                    | Інтеграційні тести на свіжому Postgres у Testcontainers (потрібен Docker) |
 | `npm run test:e2e`                            | Збірка + E2E на процесі `node dist/index.js` з реальною БД                |
