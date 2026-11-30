@@ -8,16 +8,18 @@ export interface DbOptions {
   url: string;
   max: number;
   statementTimeoutMs: number;
+  /** Seconds per connection attempt (postgres.js `connect_timeout`); default 5. */
+  connectTimeoutS?: number;
 }
 
 /**
  * Creates the connection pool. postgres.js connects lazily, so callers must run
  * `assertDbReachable` at startup to fail fast instead of on the first request.
  */
-export function createDb({ url, max, statementTimeoutMs }: DbOptions): Db {
+export function createDb({ url, max, statementTimeoutMs, connectTimeoutS = 5 }: DbOptions): Db {
   return postgres(url, {
     max,
-    connect_timeout: 5, // seconds
+    connect_timeout: connectTimeoutS,
     idle_timeout: 30,
     connection: { application_name: 'license-config-hub', statement_timeout: statementTimeoutMs },
     // snake_case columns → camelCase fields, so rows match src/shared/db/rows.ts

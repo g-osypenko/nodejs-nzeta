@@ -69,6 +69,7 @@ async function createPostgresDataLayer(config: AppConfig): Promise<DataLayer> {
     url: config.databaseUrl,
     max: config.dbPoolMax,
     statementTimeoutMs: config.dbStatementTimeoutMs,
+    connectTimeoutS: config.dbConnectTimeoutS,
   });
   // Fail fast: explicit pool initialisation + SELECT now() before the server accepts traffic.
   await assertDbReachable(sql).catch(async (err: unknown) => {

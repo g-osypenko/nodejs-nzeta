@@ -72,6 +72,7 @@ describe('config (env validation, fail fast)', () => {
       databaseUrl: null,
       dbPoolMax: 10,
       dbStatementTimeoutMs: 5000,
+      dbConnectTimeoutS: 5,
       sessionTtlHours: 24,
       gitCommit: 'dev-local',
       debugHeaders: false,

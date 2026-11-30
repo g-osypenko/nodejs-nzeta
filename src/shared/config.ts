@@ -8,6 +8,7 @@ const EnvSchema = z
     DATABASE_URL: z.string().min(1).optional(),
     DB_POOL_MAX: z.coerce.number().int().positive().default(10),
     DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(5000),
+    DB_CONNECT_TIMEOUT_S: z.coerce.number().int().positive().default(5),
     WEBHOOK_SECRET: z.string().min(16, 'WEBHOOK_SECRET must be at least 16 chars'),
     ADMIN_EMAIL: z.email(),
     ADMIN_PASSWORD: z.string().min(8),
@@ -27,6 +28,8 @@ export interface AppConfig {
   databaseUrl: string | null;
   dbPoolMax: number;
   dbStatementTimeoutMs: number;
+  /** How long one connection attempt may take before the request fails with 503. */
+  dbConnectTimeoutS: number;
   webhookSecret: string;
   admin: { email: string; password: string };
   sessionTtlHours: number;
@@ -50,6 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     databaseUrl: e.DATABASE_URL ?? null,
     dbPoolMax: e.DB_POOL_MAX,
     dbStatementTimeoutMs: e.DB_STATEMENT_TIMEOUT_MS,
+    dbConnectTimeoutS: e.DB_CONNECT_TIMEOUT_S,
     webhookSecret: e.WEBHOOK_SECRET,
     admin: { email: e.ADMIN_EMAIL.toLowerCase(), password: e.ADMIN_PASSWORD },
     sessionTtlHours: e.SESSION_TTL_HOURS,
