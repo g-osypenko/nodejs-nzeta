@@ -3,7 +3,7 @@
     "lines": 99.32,
     "statements": 98.51,
     "functions": 99.55,
-    "branches": 93.73
+    "branches": 93.75
   },
   "files": {
     "src/app.ts": {
