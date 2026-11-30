@@ -103,7 +103,11 @@ export async function createContainer(config: AppConfig): Promise<Container> {
   const { repos } = data;
 
   const services: Services = {
-    auth: createAuthService({ repo: repos.auth, sessionTtlHours: config.sessionTtlHours }),
+    auth: createAuthService({
+      repo: repos.auth,
+      sessionTtlHours: config.sessionTtlHours,
+      now: () => new Date(),
+    }),
     licenses: createLicensesService({
       repo: repos.licenses,
       webhookSecret: config.webhookSecret,
