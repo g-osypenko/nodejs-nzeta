@@ -4,7 +4,9 @@ import { LICENSE_KEY_PATTERN } from '../../shared/license-key.js';
 import type { LoaderService } from './loader.service.js';
 
 const HandshakeBody = z.object({
-  license_key: z.string().regex(LICENSE_KEY_PATTERN, 'Expected APP-XXXX-XXXX-XXXX'),
+  license_key: z
+    .string()
+    .regex(LICENSE_KEY_PATTERN, 'Expected EN-XXXX-XXXX-XXXX or RE-XXXX-XXXX-XXXX'),
   hwid: z
     .string()
     .min(8)
@@ -20,6 +22,7 @@ export function loaderRoutes(loader: LoaderService): FastifyPluginAsync {
       return {
         status: 'OK',
         action: result.action,
+        tier: result.tier,
         expires_at: result.expiresAt?.toISOString() ?? null,
       };
     });

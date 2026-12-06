@@ -7,7 +7,7 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
     async findByKey(key) {
       // Served by the unique index licenses_key_key: one index lookup, no joins (SLA path).
       const [row] = await sql<LoaderLicense[]>`
-        SELECT key, hwid, status, expires_at FROM licenses WHERE key = ${key}`;
+        SELECT key, hwid, status, tier, expires_at FROM licenses WHERE key = ${key}`;
       return row ?? null;
     },
 
@@ -23,7 +23,7 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
               activated_at = COALESCE(activated_at, ${now}),
               expires_at = COALESCE(expires_at, ${now}::timestamptz + make_interval(days => duration_days))
           WHERE key = ${key} AND hwid IS NULL AND status <> 'BANNED'
-          RETURNING key, hwid, status, expires_at`;
+          RETURNING key, hwid, status, tier, expires_at`;
         return row ?? null;
       });
     },

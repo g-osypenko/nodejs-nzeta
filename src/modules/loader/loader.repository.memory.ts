@@ -6,6 +6,7 @@ const toLoaderLicense = (l: LicenseRow): LoaderLicense => ({
   key: l.key,
   hwid: l.hwid,
   status: l.status,
+  tier: l.tier,
   expiresAt: l.expiresAt,
 });
 

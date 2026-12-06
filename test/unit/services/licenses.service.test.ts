@@ -39,7 +39,7 @@ describe('licenses.service', () => {
 
   const order = (
     user: AuthUser,
-    planId = 'monthly',
+    planId = 'engine-monthly',
     key = 'idem-key-0001',
   ): ReturnType<LicensesService['createOrder']> => runAs(user, () => svc.createOrder(planId, key));
   const pay = (
@@ -50,25 +50,57 @@ describe('licenses.service', () => {
     runAs(null, () => svc.handleWebhook(SECRET, { eventId, orderId, result }));
 
   describe('plans & orders', () => {
-    it('lists plans ordered by duration', async () => {
-      expect((await svc.listPlans()).map((p) => p.durationDays)).toEqual([30, 90, 365]);
+    it('lists the shop: subscriptions by tier and term, lifetime last; retired plans hidden', async () => {
+      expect((await svc.listPlans()).map((p) => [p.id, p.durationDays, p.priceCents])).toEqual([
+        ['engine-monthly', 30, 1100],
+        ['engine-quarterly', 90, 3000],
+        ['ready-monthly', 30, 1600],
+        ['ready-quarterly', 90, 4300],
+        ['lifetime', null, 0],
+      ]);
+    });
+
+    it('createOrder: a plan that is not on sale (coming soon, retired) → PLAN_NOT_AVAILABLE, no order', async () => {
+      expect(await codeOf(order(alice, 'lifetime'))).toBe('PLAN_NOT_AVAILABLE');
+      expect(await codeOf(order(alice, 'monthly', 'idem-key-0002'))).toBe('PLAN_NOT_AVAILABLE');
+      expect(store.orders.size).toBe(0);
+    });
+
+    it('payment issues a key of the plan tier: RE- for Ready Engine, EN- for Engine', async () => {
+      const ready = await order(alice, 'ready-monthly', 'idem-ready-1');
+      const engine = await order(alice, 'engine-monthly', 'idem-engine-1');
+      const r = await pay(ready.order.id, 'evt-ready');
+      const e = await pay(engine.order.id, 'evt-engine');
+      expect(r.kind === 'PAID' && r.licenseKey).toMatch(/^RE-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+      expect(e.kind === 'PAID' && e.licenseKey).toMatch(/^EN-/);
+      const tiers = [...store.licenses.values()].map((l) => [l.orderId, l.tier]);
+      expect(tiers).toEqual(
+        expect.arrayContaining([
+          [ready.order.id, 'READY_ENGINE'],
+          [engine.order.id, 'ENGINE'],
+        ]),
+      );
     });
 
     it('createOrder: requires a user; unknown plan → NOT_FOUND', async () => {
-      expect(await codeOf(runAs(null, () => svc.createOrder('monthly', 'k-00000001')))).toBe(
+      expect(await codeOf(runAs(null, () => svc.createOrder('engine-monthly', 'k-00000001')))).toBe(
         'UNAUTHENTICATED',
       );
-      expect(await codeOf(order(alice, 'lifetime'))).toBe('NOT_FOUND');
+      expect(await codeOf(order(alice, 'no-such-plan'))).toBe('NOT_FOUND');
     });
 
     it('createOrder prices from the plan and records the request business process', async () => {
       const ctx = createContext({ processId: 'proc-checkout-1' });
-      const { order: o, created } = await runAs(alice, () => svc.createOrder('yearly', 'k-1'), ctx);
+      const { order: o, created } = await runAs(
+        alice,
+        () => svc.createOrder('ready-quarterly', 'k-1'),
+        ctx,
+      );
       expect(created).toBe(true);
       expect(o).toMatchObject({
         userId: alice.id,
-        planId: 'yearly',
-        amountCents: 7999,
+        planId: 'ready-quarterly',
+        amountCents: 4300,
         status: 'PENDING',
       });
       expect(o.processId).toBe('proc-checkout-1');
@@ -77,20 +109,22 @@ describe('licenses.service', () => {
     it('replay with the same key returns the same order and re-joins its business process', async () => {
       const first = await runAs(
         alice,
-        () => svc.createOrder('monthly', 'k-1'),
+        () => svc.createOrder('engine-monthly', 'k-1'),
         createContext({ processId: 'p-1' }),
       );
       const ctx = createContext({ processId: 'p-retry' });
-      const replay = await runAs(alice, () => svc.createOrder('monthly', 'k-1'), ctx);
+      const replay = await runAs(alice, () => svc.createOrder('engine-monthly', 'k-1'), ctx);
       expect(replay).toEqual({ order: first.order, created: false });
       expect(ctx.processId).toBe('p-1');
       expect(store.orders.size).toBe(1);
     });
 
     it('same key for a different plan → IDEMPOTENCY_CONFLICT; keys are per user', async () => {
-      await order(alice, 'monthly', 'shared-key');
-      expect(await codeOf(order(alice, 'yearly', 'shared-key'))).toBe('IDEMPOTENCY_CONFLICT');
-      const bobs = await order(bob, 'yearly', 'shared-key');
+      await order(alice, 'engine-monthly', 'shared-key');
+      expect(await codeOf(order(alice, 'ready-quarterly', 'shared-key'))).toBe(
+        'IDEMPOTENCY_CONFLICT',
+      );
+      const bobs = await order(bob, 'ready-quarterly', 'shared-key');
       expect(bobs.created).toBe(true);
     });
 
@@ -123,7 +157,7 @@ describe('licenses.service', () => {
     });
 
     it('SUCCEEDED: order PAID, exactly one UNACTIVATED license for the buyer with the plan duration', async () => {
-      const { order: o } = await order(alice, 'quarterly');
+      const { order: o } = await order(alice, 'engine-quarterly');
       const ctx = createContext({ processId: 'webhook-own' });
       const outcome = await runAs(
         null,
@@ -197,7 +231,7 @@ describe('licenses.service', () => {
       const ops = [
         (): Promise<unknown> => svc.adminList({ limit: 10, offset: 0 }),
         (): Promise<unknown> => svc.adminUsers({ limit: 10, offset: 0 }),
-        (): Promise<unknown> => svc.adminIssue({ userId: null, durationDays: 1 }),
+        (): Promise<unknown> => svc.adminIssue({ userId: null, tier: 'ENGINE', durationDays: 1 }),
         (): Promise<unknown> => svc.adminBan(l.id),
         (): Promise<unknown> => svc.adminResetHwid(l.id),
       ];
@@ -284,9 +318,11 @@ describe('licenses.service', () => {
 
     it('adminIssue: with or without owner; unknown owner → NOT_FOUND and nothing is created', async () => {
       const owned = await runAs(admin, () =>
-        svc.adminIssue({ userId: alice.id, durationDays: 14 }),
+        svc.adminIssue({ userId: alice.id, tier: 'ENGINE', durationDays: 14 }),
       );
-      const free = await runAs(admin, () => svc.adminIssue({ userId: null, durationDays: 1 }));
+      const free = await runAs(admin, () =>
+        svc.adminIssue({ userId: null, tier: 'ENGINE', durationDays: 1 }),
+      );
       expect(owned).toMatchObject({
         userId: alice.id,
         durationDays: 14,
@@ -298,7 +334,11 @@ describe('licenses.service', () => {
 
       // The call must start INSIDE the admin's context (requireRole runs synchronously at call time).
       const missing = runAs(admin, () =>
-        svc.adminIssue({ userId: '00000000-0000-4000-8000-000000000000', durationDays: 1 }),
+        svc.adminIssue({
+          userId: '00000000-0000-4000-8000-000000000000',
+          tier: 'ENGINE',
+          durationDays: 1,
+        }),
       );
       expect(await codeOf(missing)).toBe('NOT_FOUND');
       expect(store.licenses.size).toBe(2);

@@ -1,8 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import type { MemoryStore } from '../../shared/db/memory-store.js';
-import type { LicenseRow, OrderRow } from '../../shared/db/rows.js';
+import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
 import type { LicensesRepository } from './licenses.repository.js';
+
+const compare = (x: string | number, y: string | number): number => (x < y ? -1 : x > y ? 1 : 0);
+
+/** Same order as the Postgres query: subscriptions first, then tier, term, id. */
+function shopOrder(a: PlanRow, b: PlanRow): number {
+  return (
+    compare(Number(a.kind === 'LIFETIME'), Number(b.kind === 'LIFETIME')) ||
+    compare(a.tier, b.tier) ||
+    compare(a.durationDays ?? Number.MAX_SAFE_INTEGER, b.durationDays ?? Number.MAX_SAFE_INTEGER) ||
+    compare(a.id, b.id)
+  );
+}
 
 export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepository {
   const keyExists = (key: string): boolean =>
@@ -11,11 +23,12 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
   const insertLicense = (
     userId: string | null,
     orderId: string | null,
+    tier: LicenseTier,
     durationDays: number,
-    generateKey: () => string,
+    generateKey: (tier: LicenseTier) => string,
   ): LicenseRow => {
-    let key = generateKey();
-    while (keyExists(key)) key = generateKey();
+    let key = generateKey(tier);
+    while (keyExists(key)) key = generateKey(tier);
     const row: LicenseRow = {
       id: randomUUID(),
       key,
@@ -23,6 +36,7 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       status: 'UNACTIVATED',
       userId,
       orderId,
+      tier,
       durationDays,
       activatedAt: null,
       expiresAt: null,
@@ -42,7 +56,7 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
 
   const repository: LicensesRepository = {
     async listPlans() {
-      return [...store.plans.values()].sort((a, b) => a.durationDays - b.durationDays);
+      return [...store.plans.values()].filter((p) => p.status !== 'RETIRED').sort(shopOrder);
     },
 
     async findPlan(id) {
@@ -87,7 +101,16 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         store.orders.set(orderId, { ...order, status: 'FAILED' });
         return { kind: 'FAILED' };
       }
-      const license = insertLicense(order.userId, order.id, plan.durationDays, generateKey);
+      if (plan.durationDays === null) {
+        throw new Error(`plan ${plan.id} has no term: lifetime licenses are not issued yet`);
+      }
+      const license = insertLicense(
+        order.userId,
+        order.id,
+        plan.tier,
+        plan.durationDays,
+        generateKey,
+      );
       store.orders.set(orderId, { ...order, status: 'PAID', paidAt: new Date() });
       return { kind: 'PAID', licenseKey: license.key };
     },
@@ -132,10 +155,10 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         }));
     },
 
-    async issueLicense({ userId, durationDays, generateKey }) {
+    async issueLicense({ userId, tier, durationDays, generateKey }) {
       // Same FK invariant as licenses.user_id REFERENCES users (spec.md §4.10).
       if (userId !== null && !store.users.has(userId)) throw notFound('User');
-      return insertLicense(userId, null, durationDays, generateKey);
+      return insertLicense(userId, null, tier, durationDays, generateKey);
     },
 
     async banLicense(id) {

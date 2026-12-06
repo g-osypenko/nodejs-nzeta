@@ -82,7 +82,7 @@ describe('frontend served by Fastify on the same origin', () => {
   });
 
   it('API and system endpoints work next to the frontend', async () => {
-    expect((await t.app.inject({ method: 'GET', url: '/api/v1/plans' })).json()).toHaveLength(3);
+    expect((await t.app.inject({ method: 'GET', url: '/api/v1/plans' })).json()).toHaveLength(5);
     expect((await t.app.inject({ method: 'GET', url: '/version' })).statusCode).toBe(200);
   });
 });

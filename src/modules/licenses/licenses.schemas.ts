@@ -39,17 +39,31 @@ export const AdminUsersQuery = z.object({ email: EmailPart, ...page });
 export const IssueLicenseBody = z.object({
   durationDays: z.number().int().min(1).max(3650),
   userId: z.uuid().nullable().default(null),
+  tier: z.enum(['ENGINE', 'READY_ENGINE']).default('ENGINE'),
 });
 
 export interface PlanDto {
   id: string;
   name: string;
-  durationDays: number;
-  priceCents: number;
+  tier: string;
+  kind: string;
+  status: string;
+  /** `null` for a lifetime plan. */
+  durationDays: number | null;
+  /** `null` while the plan is not on sale: a placeholder price must never reach a buyer. */
+  priceCents: number | null;
 }
 
 export function toPlanDto(p: PlanRow): PlanDto {
-  return { id: p.id, name: p.name, durationDays: p.durationDays, priceCents: p.priceCents };
+  return {
+    id: p.id,
+    name: p.name,
+    tier: p.tier,
+    kind: p.kind,
+    status: p.status,
+    durationDays: p.durationDays,
+    priceCents: p.status === 'ON_SALE' ? p.priceCents : null,
+  };
 }
 
 export interface OrderDto {
@@ -81,6 +95,7 @@ export interface LicenseDto {
   key: string;
   /** EXPIRED is derived from expiresAt, never stored (spec.md §2). */
   status: string;
+  tier: string;
   hwid: string | null;
   durationDays: number;
   activatedAt: string | null;
@@ -93,6 +108,7 @@ export function toLicenseDto(l: LicenseRow): LicenseDto {
     id: l.id,
     key: l.key,
     status: l.status !== 'BANNED' && isExpired(l.expiresAt) ? 'EXPIRED' : l.status,
+    tier: l.tier,
     hwid: l.hwid,
     durationDays: l.durationDays,
     activatedAt: l.activatedAt?.toISOString() ?? null,

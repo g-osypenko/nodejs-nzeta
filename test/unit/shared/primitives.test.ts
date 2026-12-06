@@ -8,14 +8,27 @@ import {
 } from '../../../src/shared/license-key.js';
 
 describe('license key', () => {
-  it('generates APP-XXXX-XXXX-XXXX upper-case hex keys that differ', () => {
-    const keys = new Set(Array.from({ length: 200 }, generateLicenseKey));
-    expect(keys.size).toBe(200);
-    for (const key of keys) expect(key).toMatch(LICENSE_KEY_PATTERN);
-  });
+  it.each([
+    ['ENGINE', 'EN'],
+    ['READY_ENGINE', 'RE'],
+  ] as const)(
+    'generates %s keys %s-XXXX-XXXX-XXXX, upper-case hex, all different',
+    (tier, prefix) => {
+      const keys = new Set(Array.from({ length: 200 }, () => generateLicenseKey(tier)));
+      expect(keys.size).toBe(200);
+      for (const key of keys) {
+        expect(key).toMatch(LICENSE_KEY_PATTERN);
+        expect(key.startsWith(`${prefix}-`)).toBe(true);
+      }
+    },
+  );
 
   it.each([
-    ['APP-0A1B-2C3D-4E5F', true],
+    ['APP-0A1B-2C3D-4E5F', true], // legacy keys stay valid
+    ['EN-0A1B-2C3D-4E5F', true],
+    ['RE-0A1B-2C3D-4E5F', true],
+    ['XX-0A1B-2C3D-4E5F', false],
+    ['RE0A1B-2C3D-4E5F', false],
     ['app-0a1b-2c3d-4e5f', false],
     ['APP-0A1B-2C3D-4E5', false],
     ['APP-0A1B-2C3D-4E5F0', false],

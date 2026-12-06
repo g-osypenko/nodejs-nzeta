@@ -55,7 +55,7 @@ describe('loader.service handshake (memory repository)', () => {
 
     const again = await loader.handshake(license.key, HWID_A);
 
-    expect(again).toEqual({ action: 'AUTHENTICATED', expiresAt: bound.expiresAt });
+    expect(again).toEqual({ action: 'AUTHENTICATED', tier: 'ENGINE', expiresAt: bound.expiresAt });
   });
 
   // Added after mutation testing: `if (license.hwid === null)` → `if (true)` survived with 100% line
@@ -145,7 +145,7 @@ describe('loader.service handshake (memory repository)', () => {
 
     const result = await loader.handshake(license.key, HWID_B);
 
-    expect(result).toEqual({ action: 'BOUND', expiresAt });
+    expect(result).toEqual({ action: 'BOUND', tier: 'ENGINE', expiresAt });
     expect(store.licenses.get(license.id)?.activatedAt).toEqual(activatedAt);
   });
 
@@ -169,6 +169,7 @@ describe('loader.service handshake — lost bind race (stub repository)', () => 
     key: 'APP-AAAA-BBBB-CCCC',
     hwid: null,
     status: 'UNACTIVATED',
+    tier: 'ENGINE',
     expiresAt: null,
   };
 
@@ -196,6 +197,7 @@ describe('loader.service handshake — lost bind race (stub repository)', () => 
     });
     expect(await loader.handshake(fresh.key, HWID_A)).toEqual({
       action: 'AUTHENTICATED',
+      tier: 'ENGINE',
       expiresAt: future,
     });
   });

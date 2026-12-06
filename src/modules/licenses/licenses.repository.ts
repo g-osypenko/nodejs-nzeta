@@ -2,6 +2,7 @@ import type { UserRole } from '../../shared/context.js';
 import type {
   LicenseRow,
   LicenseStatus,
+  LicenseTier,
   OrderRow,
   PaymentResult,
   PlanRow,
@@ -23,7 +24,8 @@ export interface PaymentInput {
   eventId: string;
   orderId: string;
   result: PaymentResult;
-  generateKey: () => string;
+  /** The license gets the tier of the ordered plan; the key prefix follows it. */
+  generateKey: (tier: LicenseTier) => string;
 }
 
 export type PaymentOutcome =
@@ -60,12 +62,14 @@ export interface LicenseWithOwner extends LicenseRow {
 
 export interface NewLicense {
   userId: string | null;
+  tier: LicenseTier;
   durationDays: number;
-  generateKey: () => string;
+  generateKey: (tier: LicenseTier) => string;
 }
 
 /** Port of the licenses module (shop + admin registry). */
 export interface LicensesRepository {
+  /** Plans shown in the shop (ON_SALE and COMING_SOON): subscriptions by tier and term, then lifetime. */
   listPlans(): Promise<PlanRow[]>;
   findPlan(id: string): Promise<PlanRow | null>;
   /** Idempotent by (userId, idempotencyKey): a replay returns the existing order with `created: false`. */

@@ -1,6 +1,7 @@
 import type {
   ConfigRow,
   LicenseRow,
+  LicenseTier,
   LoginChallengeRow,
   OrderRow,
   PaymentEventRow,
@@ -25,12 +26,42 @@ export interface MemoryStore {
   configs: Map<string, ConfigRow>;
 }
 
-/** Reference data — the same rows are inserted by migrations/001_init.sql. */
+/**
+ * Reference data — the same rows as migrations/001_init.sql (legacy, RETIRED by
+ * data/004_retire_legacy_plans.sql) and data/003_plans_engine_tiers.sql.
+ */
 export const PLANS: readonly PlanRow[] = [
-  { id: 'monthly', name: 'Monthly', durationDays: 30, priceCents: 999 },
-  { id: 'quarterly', name: 'Quarterly', durationDays: 90, priceCents: 2499 },
-  { id: 'yearly', name: 'Yearly', durationDays: 365, priceCents: 7999 },
+  legacy('monthly', 'Monthly', 30, 999),
+  legacy('quarterly', 'Quarterly', 90, 2499),
+  legacy('yearly', 'Yearly', 365, 7999),
+  subscription('engine-monthly', 'Engine', 'ENGINE', 30, 1100),
+  subscription('engine-quarterly', 'Engine', 'ENGINE', 90, 3000),
+  subscription('ready-monthly', 'Ready Engine', 'READY_ENGINE', 30, 1600),
+  subscription('ready-quarterly', 'Ready Engine', 'READY_ENGINE', 90, 4300),
+  {
+    id: 'lifetime',
+    name: 'Lifetime',
+    tier: 'READY_ENGINE',
+    kind: 'LIFETIME',
+    status: 'COMING_SOON',
+    durationDays: null,
+    priceCents: 0,
+  },
 ];
+
+function subscription(
+  id: string,
+  name: string,
+  tier: LicenseTier,
+  durationDays: number,
+  priceCents: number,
+): PlanRow {
+  return { id, name, tier, kind: 'SUBSCRIPTION', status: 'ON_SALE', durationDays, priceCents };
+}
+
+function legacy(id: string, name: string, durationDays: number, priceCents: number): PlanRow {
+  return { ...subscription(id, name, 'ENGINE', durationDays, priceCents), status: 'RETIRED' };
+}
 
 export function createMemoryStore(): MemoryStore {
   return {

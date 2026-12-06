@@ -21,17 +21,18 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
 
   async function insertLicense(patch: Partial<LicenseRow> = {}): Promise<LicenseRow> {
     const row = {
-      key: generateLicenseKey(),
+      key: generateLicenseKey('ENGINE'),
       hwid: null,
       status: 'UNACTIVATED',
+      tier: 'ENGINE',
       durationDays: 30,
       activatedAt: null,
       expiresAt: null,
       ...patch,
     };
     const [inserted] = await sql<LicenseRow[]>`
-      INSERT INTO licenses (key, hwid, status, duration_days, activated_at, expires_at)
-      VALUES (${row.key}, ${row.hwid}, ${row.status}, ${row.durationDays},
+      INSERT INTO licenses (key, hwid, status, tier, duration_days, activated_at, expires_at)
+      VALUES (${row.key}, ${row.hwid}, ${row.status}, ${row.tier}, ${row.durationDays},
               ${row.activatedAt}, ${row.expiresAt})
       RETURNING *`;
     if (!inserted) throw new Error('insert failed');
@@ -44,8 +45,14 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       key: license.key,
       hwid: null,
       status: 'UNACTIVATED',
+      tier: 'ENGINE',
       expiresAt: null,
     });
+    const ready = await insertLicense({
+      key: generateLicenseKey('READY_ENGINE'),
+      tier: 'READY_ENGINE',
+    });
+    expect((await repo.findByKey(ready.key))?.tier).toBe('READY_ENGINE');
     expect(await repo.findByKey('APP-0000-0000-0000')).toBeNull();
   });
 
@@ -56,6 +63,7 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       key: license.key,
       hwid: 'HWID-PG-0001',
       status: 'ACTIVE',
+      tier: 'ENGINE',
       expiresAt: new Date(now.getTime() + 7 * DAY_MS),
     });
     const [row] = await sql<LicenseRow[]>`SELECT * FROM licenses WHERE id = ${license.id}`;
