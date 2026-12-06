@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { isExpired } from '../../shared/license-key.js';
-import type { OrderWithLicense } from './licenses.repository.js';
+import type { OrderWithLicense, UserWithLicenseCount } from './licenses.repository.js';
 
 export const IdParams = z.object({ id: z.uuid() });
 
@@ -20,11 +20,21 @@ export const WebhookBody = z.object({
 });
 export type WebhookEvent = z.infer<typeof WebhookBody>;
 
-export const AdminListQuery = z.object({
-  status: z.enum(['UNACTIVATED', 'ACTIVE', 'BANNED']).optional(),
+const page = {
   limit: z.coerce.number().int().min(1).max(100).default(20),
   offset: z.coerce.number().int().min(0).default(0),
+};
+
+/** Part of an email: emails are stored lowercase (users_email CHECK), so the search is too. */
+const EmailPart = z.string().trim().toLowerCase().min(1).max(254).optional();
+
+export const AdminListQuery = z.object({
+  status: z.enum(['UNACTIVATED', 'ACTIVE', 'BANNED']).optional(),
+  email: EmailPart,
+  ...page,
 });
+
+export const AdminUsersQuery = z.object({ email: EmailPart, ...page });
 
 export const IssueLicenseBody = z.object({
   durationDays: z.number().int().min(1).max(3650),
@@ -88,5 +98,23 @@ export function toLicenseDto(l: LicenseRow): LicenseDto {
     activatedAt: l.activatedAt?.toISOString() ?? null,
     expiresAt: l.expiresAt?.toISOString() ?? null,
     createdAt: l.createdAt.toISOString(),
+  };
+}
+
+export interface AdminUserDto {
+  id: string;
+  email: string;
+  role: string;
+  createdAt: string;
+  licenseCount: number;
+}
+
+export function toAdminUserDto(u: UserWithLicenseCount): AdminUserDto {
+  return {
+    id: u.id,
+    email: u.email,
+    role: u.role,
+    createdAt: u.createdAt.toISOString(),
+    licenseCount: u.licenseCount,
   };
 }

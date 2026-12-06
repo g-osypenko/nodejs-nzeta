@@ -17,7 +17,7 @@
 
 - ~~Bearer-токен у `localStorage`~~ — з [ADR 0011](../adr/0011-passwordless-email-code-and-cookie-session.md) сесія в httpOnly-cookie, вхід за кодом з пошти. Листи поки пишуться в лог (`MAILER=console`): справжня відправка (Brevo) — коли буде домен.
 - Немає тестів компонентів і e2e браузером.
-- Немає сторінок конфігів (`configs`) і адмінки (`admin/licenses`), хоча API для них є.
+- Немає сторінки адмінки, хоча API для неї є: реєстр `GET admin/licenses?status&email`, пошук користувача `GET admin/users?email` (частина email → `id` і кількість ліцензій, щоб видати ключ через `POST admin/licenses`), бан і скидання HWID — лише адмін.
 - Замовлення лишається `PENDING`: справжнього платіжного провайдера немає (spec §7).
 - Немає CSP і security-заголовків (helmet).
 

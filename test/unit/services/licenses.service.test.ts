@@ -196,6 +196,7 @@ describe('licenses.service', () => {
       const l = seedLicense(store);
       const ops = [
         (): Promise<unknown> => svc.adminList({ limit: 10, offset: 0 }),
+        (): Promise<unknown> => svc.adminUsers({ limit: 10, offset: 0 }),
         (): Promise<unknown> => svc.adminIssue({ userId: null, durationDays: 1 }),
         (): Promise<unknown> => svc.adminBan(l.id),
         (): Promise<unknown> => svc.adminResetHwid(l.id),
@@ -227,6 +228,58 @@ describe('licenses.service', () => {
 
       const page2 = await runAs(admin, () => svc.adminList({ limit: 1, offset: 1 }));
       expect(page2.map((l) => l.id)).toEqual([a2.id]);
+    });
+
+    it('adminList: email filter matches part of the owner email, never ownerless licenses', async () => {
+      const mine = seedLicense(store, { userId: alice.id });
+      seedLicense(store, { userId: bob.id });
+      seedLicense(store, { userId: null });
+
+      const found = await runAs(admin, () =>
+        svc.adminList({ email: alice.email.slice(0, 12), limit: 10, offset: 0 }),
+      );
+      expect(found.map((l) => l.id)).toEqual([mine.id]);
+      const none = await runAs(admin, () =>
+        svc.adminList({ email: 'no-such-owner', limit: 10, offset: 0 }),
+      );
+      expect(none).toEqual([]);
+    });
+
+    it('adminUsers: part of the email, license count per user, newest first, limit/offset', async () => {
+      const carol = seedUser(store, {
+        email: 'carol@shop.test',
+        createdAt: new Date('2030-01-01'),
+      });
+      const dave = seedUser(store, { email: 'dave@shop.test', createdAt: new Date('2030-01-02') });
+      seedUser(store, { email: 'erin@elsewhere.test', createdAt: new Date('2030-01-03') });
+      seedLicense(store, { userId: carol.id });
+      seedLicense(store, { userId: carol.id, status: 'BANNED' });
+      seedLicense(store, { userId: null });
+
+      const shop = await runAs(admin, () =>
+        svc.adminUsers({ email: '@shop.', limit: 10, offset: 0 }),
+      );
+      expect(shop).toEqual([
+        {
+          id: dave.id,
+          email: dave.email,
+          role: 'USER',
+          createdAt: dave.createdAt,
+          licenseCount: 0,
+        },
+        {
+          id: carol.id,
+          email: carol.email,
+          role: 'USER',
+          createdAt: carol.createdAt,
+          licenseCount: 2,
+        },
+      ]);
+
+      const all = await runAs(admin, () => svc.adminUsers({ limit: 100, offset: 0 }));
+      expect(all).toHaveLength(6); // alice, bob, admin + three above
+      const second = await runAs(admin, () => svc.adminUsers({ limit: 1, offset: 1 }));
+      expect(second.map((u) => u.id)).toEqual([dave.id]);
     });
 
     it('adminIssue: with or without owner; unknown owner → NOT_FOUND and nothing is created', async () => {

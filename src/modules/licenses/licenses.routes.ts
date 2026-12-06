@@ -1,10 +1,12 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
   AdminListQuery,
+  AdminUsersQuery,
   CreateOrderBody,
   IdempotencyKeyHeader,
   IdParams,
   IssueLicenseBody,
+  toAdminUserDto,
   toLicenseDto,
   toOrderDto,
   toPlanDto,
@@ -45,6 +47,10 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
       const views = await licenses.adminList(AdminListQuery.parse(request.query));
       return views.map((l) => ({ ...toLicenseDto(l), ownerEmail: l.ownerEmail }));
     });
+
+    app.get('/admin/users', async (request) =>
+      (await licenses.adminUsers(AdminUsersQuery.parse(request.query))).map(toAdminUserDto),
+    );
 
     app.post('/admin/licenses', async (request, reply) => {
       const license = await licenses.adminIssue(IssueLicenseBody.parse(request.body));
