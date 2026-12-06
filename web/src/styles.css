@@ -374,6 +374,48 @@ a {
   font-variant-numeric: tabular-nums;
 }
 
+/* --- plan term switch and the announced lifetime plan ------------------------------------ */
+
+.period-toggle {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+}
+
+.period-toggle button {
+  padding: 6px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.period-toggle button.active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.save {
+  color: var(--accent);
+}
+
+.plan.soon {
+  /* Not opacity: the reveal animation owns it. */
+  color: var(--muted);
+  border-style: dashed;
+}
+
+.plan.soon:hover {
+  border-color: var(--border);
+  box-shadow: none;
+}
+
 /* --- reveal on scroll --------------------------------------------------------------------- */
 
 .reveal {

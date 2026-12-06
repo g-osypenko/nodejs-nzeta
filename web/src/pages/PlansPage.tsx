@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
-import { api, describeError, type Plan } from '../api';
+import { api, describeError, type Plan, type Tier } from '../api';
 import icon from '../assets/nzeta-icon.svg';
 import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
@@ -37,11 +37,40 @@ function Showcase(): ReactElement {
   );
 }
 
+type Period = 30 | 90;
+
+/** Plans of one product for the chosen term, plus its monthly plan to show the quarterly saving. */
+interface TierOffer {
+  tier: Tier;
+  plan: Plan;
+  monthly: Plan | undefined;
+}
+
+function offersFor(plans: Plan[], period: Period): TierOffer[] {
+  const onSale = plans.filter((p) => p.status === 'ON_SALE' && p.kind === 'SUBSCRIPTION');
+  const tiers = [...new Set(onSale.map((p) => p.tier))];
+  return tiers.flatMap((tier) => {
+    const plan = onSale.find((p) => p.tier === tier && p.durationDays === period);
+    const monthly = onSale.find((p) => p.tier === tier && p.durationDays === 30);
+    return plan ? [{ tier, plan, monthly }] : [];
+  });
+}
+
+/** Whole-percent saving of a longer term against paying month by month. */
+function savingPercent(plan: Plan, monthly: Plan | undefined): number | null {
+  if (!monthly || plan.id === monthly.id || plan.priceCents === null) return null;
+  if (monthly.priceCents === null || plan.durationDays === null) return null;
+  const months = plan.durationDays / 30;
+  const pct = Math.round((1 - plan.priceCents / (monthly.priceCents * months)) * 100);
+  return pct > 0 ? pct : null;
+}
+
 export function PlansPage(): ReactElement {
   const { user } = useAuth();
   const { t, formatPrice } = useI18n();
   const navigate = useNavigate();
   const [plans, setPlans] = useState<Plan[] | null>(null);
+  const [period, setPeriod] = useState<Period>(30);
   const [failure, setFailure] = useState<unknown>(null);
   const [buying, setBuying] = useState<string | null>(null);
   const reveal = useReveal();
@@ -69,6 +98,8 @@ export function PlansPage(): ReactElement {
   };
 
   const error = failure === null ? null : describeError(failure, t.errors);
+  const offers = plans === null ? [] : offersFor(plans, period);
+  const lifetime = plans?.find((p) => p.kind === 'LIFETIME');
 
   return (
     <>
@@ -92,29 +123,62 @@ export function PlansPage(): ReactElement {
         <p className="lead reveal" ref={reveal}>
           {t.plans.lead}
         </p>
+        <div className="period-toggle" role="group" aria-label={t.plans.period}>
+          {([30, 90] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              aria-pressed={period === p}
+              className={period === p ? 'active' : ''}
+              onClick={() => setPeriod(p)}
+            >
+              {p === 30 ? t.plans.month : t.plans.quarter}
+            </button>
+          ))}
+        </div>
         {error && <p className="error">{error}</p>}
         {plans === null && !error && <p className="muted">{t.loading}</p>}
         <div className="grid">
-          {plans?.map((plan, i) => (
-            <article
-              key={plan.id}
-              className="card plan reveal"
-              ref={reveal}
-              style={{ transitionDelay: `${i * 80}ms` }}
-            >
-              <h3>{t.plans.names[plan.id] ?? plan.name}</h3>
-              <p className="price">{formatPrice(plan.priceCents)}</p>
-              <p className="muted">{t.plans.days(plan.durationDays)}</p>
-              <button
-                type="button"
-                className="button"
-                disabled={buying !== null}
-                onClick={() => void buy(plan.id)}
+          {offers.map(({ tier, plan, monthly }, i) => {
+            const saving = savingPercent(plan, monthly);
+            const months = (plan.durationDays ?? 30) / 30;
+            return (
+              <article
+                key={tier}
+                className="card plan reveal"
+                ref={reveal}
+                style={{ transitionDelay: `${i * 80}ms` }}
               >
-                {buying === plan.id ? t.plans.buying : t.plans.buy}
+                <h3>{t.plans.tiers[tier]}</h3>
+                <p className="price">{formatPrice(plan.priceCents ?? 0)}</p>
+                <p className="muted">
+                  {months > 1 ? t.plans.perMonth(formatPrice((plan.priceCents ?? 0) / months)) : ''}
+                  {saving !== null && <span className="save"> {t.plans.save(saving)}</span>}
+                </p>
+                <p className="muted">{t.plans.days(plan.durationDays ?? 0)}</p>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={buying !== null}
+                  onClick={() => void buy(plan.id)}
+                >
+                  {buying === plan.id ? t.plans.buying : t.plans.buy}
+                </button>
+              </article>
+            );
+          })}
+          {lifetime && (
+            <article className="card plan soon reveal" ref={reveal} aria-disabled="true">
+              <h3>
+                {t.plans.lifetime} · {t.plans.tiers[lifetime.tier]}
+              </h3>
+              <p className="price">{t.plans.soon}</p>
+              <p className="muted">{t.plans.lifetimeNote}</p>
+              <button type="button" className="button" disabled>
+                {t.plans.soon}
               </button>
             </article>
-          ))}
+          )}
         </div>
       </section>
     </>
