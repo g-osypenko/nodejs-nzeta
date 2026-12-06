@@ -98,14 +98,37 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
     },
 
-    async listLicenses({ status, limit, offset }) {
+    async listLicenses({ status, email, limit, offset }) {
       return [...store.licenses.values()]
-        .filter((l) => status === undefined || l.status === status)
-        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-        .slice(offset, offset + limit)
         .map((l) => ({
           ...l,
           ownerEmail: l.userId ? (store.users.get(l.userId)?.email ?? null) : null,
+        }))
+        .filter((l) => status === undefined || l.status === status)
+        .filter((l) => email === undefined || (l.ownerEmail?.includes(email) ?? false))
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(offset, offset + limit);
+    },
+
+    async listUsers({ email, limit, offset }) {
+      const counts = new Map<string, number>();
+      for (const l of store.licenses.values()) {
+        if (l.userId !== null) counts.set(l.userId, (counts.get(l.userId) ?? 0) + 1);
+      }
+      return [...store.users.values()]
+        .filter((u) => email === undefined || u.email.includes(email))
+        .sort(
+          (a, b) =>
+            b.createdAt.getTime() - a.createdAt.getTime() ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        )
+        .slice(offset, offset + limit)
+        .map((u) => ({
+          id: u.id,
+          email: u.email,
+          role: u.role,
+          createdAt: u.createdAt,
+          licenseCount: counts.get(u.id) ?? 0,
         }));
     },
 

@@ -489,6 +489,42 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         ).toBe('VALIDATION_ERROR');
       });
 
+      it('admin finds a user by part of the email, issues to the found id, filters the registry by email', async () => {
+        const part = email.slice(0, 20).toUpperCase(); // typed in any case
+        const res = await call('GET', `/api/v1/admin/users?email=${encodeURIComponent(part)}`, {
+          token: adminToken,
+        });
+        expect(res.statusCode).toBe(200);
+        const users = res.json<Json[]>();
+        expect(users).toHaveLength(1);
+        const [found] = users;
+        expect(found).toMatchObject({ id: userId, email, role: 'USER' });
+
+        await call('POST', '/api/v1/admin/licenses', {
+          token: adminToken,
+          body: { durationDays: 3, userId: found?.['id'] },
+        });
+        const again = (
+          await call('GET', `/api/v1/admin/users?email=${encodeURIComponent(email)}`, {
+            token: adminToken,
+          })
+        ).json<Json[]>();
+        expect(again[0]?.['licenseCount']).toBe(Number(found?.['licenseCount']) + 1);
+
+        const registry = (
+          await call('GET', `/api/v1/admin/licenses?limit=100&email=${encodeURIComponent(part)}`, {
+            token: adminToken,
+          })
+        ).json<Json[]>();
+        expect(registry.length).toBe(again[0]?.['licenseCount']);
+        expect(registry.every((l) => l['ownerEmail'] === email)).toBe(true);
+
+        expect(code(await call('GET', '/api/v1/admin/users', { token }))).toBe('FORBIDDEN');
+        expect(
+          code(await call('GET', '/api/v1/admin/users?limit=101', { token: adminToken })),
+        ).toBe('VALIDATION_ERROR');
+      });
+
       it('issue → ban → handshake KEY_BANNED; reset-hwid → new device BOUND with the same expiry', async () => {
         const issued = body(
           await call('POST', '/api/v1/admin/licenses', {

@@ -1,3 +1,4 @@
+import type { UserRole } from '../../shared/context.js';
 import type {
   LicenseRow,
   LicenseStatus,
@@ -30,8 +31,26 @@ export type PaymentOutcome =
 
 export interface LicenseFilter {
   status?: LicenseStatus | undefined;
+  /** Part of the owner's email (lowercase); licenses without an owner never match. */
+  email?: string | undefined;
   limit: number;
   offset: number;
+}
+
+export interface UserFilter {
+  /** Part of the email (lowercase). */
+  email?: string | undefined;
+  limit: number;
+  offset: number;
+}
+
+/** Admin user search read model: the account and how many licenses it owns, one query. */
+export interface UserWithLicenseCount {
+  id: string;
+  email: string;
+  role: UserRole;
+  createdAt: Date;
+  licenseCount: number;
 }
 
 /** Admin registry read model: license + owner email, produced by a single query. */
@@ -61,6 +80,8 @@ export interface LicensesRepository {
   listUserLicenses(userId: string): Promise<LicenseRow[]>;
   /** One query regardless of page size (no N+1, spec.md §4.8). */
   listLicenses(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
+  /** Admin user search, newest first; one query with the license count (no N+1). */
+  listUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
   issueLicense(input: NewLicense): Promise<LicenseRow>;
   banLicense(id: string): Promise<LicenseRow | null>;
   resetHwid(id: string): Promise<LicenseRow | null>;

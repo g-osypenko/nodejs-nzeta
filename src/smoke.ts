@@ -274,6 +274,19 @@ async function scenario(app: App, outbox: readonly SentMail[]): Promise<void> {
     const q = Number(res.headers['x-db-queries']);
     check(q <= 3, `admin registry: ${q} SQL queries for a page of ${page.length} rows (no N+1)`);
   }
+  res = await call('GET', `/api/v1/admin/users?email=${encodeURIComponent(email)}`, {
+    token: admin,
+  });
+  const [found] = res.json<Json[]>();
+  check(
+    found?.['id'] === userId && Number(found['licenseCount']) >= 5,
+    'admin finds the user by email with the license count',
+    res,
+  );
+  if (useDb) {
+    const q = Number(res.headers['x-db-queries']);
+    check(q <= 3, `admin user search: ${q} SQL queries (license count in the same query)`);
+  }
   res = await call('POST', `/api/v1/admin/licenses/${String(issued['id'])}/ban`, { token: admin });
   check(json(res)['status'] === 'BANNED', 'admin bans license', res);
   check(

@@ -7,6 +7,7 @@ import type {
   LicensesRepository,
   LicenseWithOwner,
   OrderWithLicense,
+  UserWithLicenseCount,
 } from './licenses.repository.js';
 
 const MAX_KEY_ATTEMPTS = 5;
@@ -114,12 +115,25 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         SELECT * FROM licenses WHERE user_id = ${userId} ORDER BY created_at DESC`;
     },
 
-    async listLicenses({ status, limit, offset }) {
+    async listLicenses({ status, email, limit, offset }) {
+      // strpos, not LIKE: '%' and '_' typed by the admin stay plain characters.
       return sql<LicenseWithOwner[]>`
         SELECT l.*, u.email AS owner_email
         FROM licenses l LEFT JOIN users u ON u.id = l.user_id
-        ${status === undefined ? sql`` : sql`WHERE l.status = ${status}`}
+        WHERE true
+        ${status === undefined ? sql`` : sql`AND l.status = ${status}`}
+        ${email === undefined ? sql`` : sql`AND strpos(u.email, ${email}) > 0`}
         ORDER BY l.created_at DESC
+        LIMIT ${limit} OFFSET ${offset}`;
+    },
+
+    async listUsers({ email, limit, offset }) {
+      return sql<UserWithLicenseCount[]>`
+        SELECT u.id, u.email, u.role, u.created_at,
+               (SELECT count(*)::int FROM licenses l WHERE l.user_id = u.id) AS license_count
+        FROM users u
+        ${email === undefined ? sql`` : sql`WHERE strpos(u.email, ${email}) > 0`}
+        ORDER BY u.created_at DESC, u.id
         LIMIT ${limit} OFFSET ${offset}`;
     },
 

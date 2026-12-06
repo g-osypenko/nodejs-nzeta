@@ -15,6 +15,8 @@ import type {
   LicenseWithOwner,
   OrderWithLicense,
   PaymentOutcome,
+  UserFilter,
+  UserWithLicenseCount,
 } from './licenses.repository.js';
 import type { WebhookEvent } from './licenses.schemas.js';
 
@@ -28,6 +30,7 @@ export interface LicensesService {
   handleWebhook(secret: string, event: WebhookEvent): Promise<PaymentOutcome>;
   myLicenses(): Promise<LicenseRow[]>;
   adminList(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
+  adminUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
   adminIssue(input: { userId: string | null; durationDays: number }): Promise<LicenseRow>;
   adminBan(id: string): Promise<LicenseRow>;
   adminResetHwid(id: string): Promise<LicenseRow>;
@@ -109,6 +112,11 @@ export function createLicensesService({
       requireRole('ADMIN');
       // The repository returns the ready read model (one JOIN), never fetch owners row by row.
       return repo.listLicenses(filter);
+    },
+
+    async adminUsers(filter) {
+      requireRole('ADMIN');
+      return repo.listUsers(filter);
     },
 
     async adminIssue({ userId, durationDays }) {
