@@ -28,6 +28,9 @@ import {
   createLicensesService,
   type LicensesService,
 } from './modules/licenses/licenses.service.js';
+import { createFakePaymentProvider } from './modules/licenses/licenses.payments.fake.js';
+import type { PaymentProvider } from './modules/licenses/licenses.payments.js';
+import { createPayGateProvider } from './modules/licenses/licenses.payments.paygate.js';
 import type { LoaderRepository } from './modules/loader/loader.repository.js';
 import { createMemoryLoaderRepository } from './modules/loader/loader.repository.memory.js';
 import { createPostgresLoaderRepository } from './modules/loader/loader.repository.postgres.js';
@@ -131,6 +134,11 @@ export async function createContainer(config: AppConfig): Promise<Container> {
     mailer = createConsoleMailer(appBaseUrl);
   }
 
+  // Crypto payments: the fake provider signs with WEBHOOK_SECRET (config forbids it in production).
+  const payments: PaymentProvider = config.payments.paygate
+    ? createPayGateProvider(config.payments.paygate)
+    : createFakePaymentProvider(config.webhookSecret);
+
   const services: Services = {
     auth: createAppAuth({
       store: repos.auth,
@@ -143,6 +151,7 @@ export async function createContainer(config: AppConfig): Promise<Container> {
     licenses: createLicensesService({
       repo: repos.licenses,
       webhookSecret: config.webhookSecret,
+      payments,
     }),
     configs: createConfigsService({ repo: repos.configs }),
     loader: createLoaderService({ repo: repos.loader }),

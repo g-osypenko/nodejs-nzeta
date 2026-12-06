@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type { CryptoInvoiceRow, LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { isExpired } from '../../shared/license-key.js';
 import type { OrderWithLicense, UserWithLicenseCount } from './licenses.repository.js';
 
@@ -12,6 +12,30 @@ export const IdempotencyKeyHeader = z
   .string({ error: 'Idempotency-Key header is required' })
   .min(8)
   .max(128);
+
+export const CryptoInvoiceBody = z.object({ method: z.string().min(1).max(32) });
+
+export interface CryptoInvoiceDto {
+  id: string;
+  orderId: string;
+  /** Provider coin id, e.g. trc20_usdt: network and token. */
+  method: string;
+  /** Exact amount to send, decimal string in the token (≈ USD for stablecoins). */
+  amount: string;
+  address: string;
+  createdAt: string;
+}
+
+export function toCryptoInvoiceDto(i: CryptoInvoiceRow): CryptoInvoiceDto {
+  return {
+    id: i.id,
+    orderId: i.orderId,
+    method: i.method,
+    amount: i.amountDue,
+    address: i.addressIn,
+    createdAt: i.createdAt.toISOString(),
+  };
+}
 
 export const WebhookBody = z.object({
   eventId: z.string().min(1).max(128),
