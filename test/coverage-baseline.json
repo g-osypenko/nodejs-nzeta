@@ -1,0 +1,238 @@
+{
+  "total": {
+    "lines": 99.32,
+    "statements": 98.51,
+    "functions": 99.55,
+    "branches": 93.75
+  },
+  "files": {
+    "src/app.ts": {
+      "lines": 96.66,
+      "statements": 97.01,
+      "functions": 100,
+      "branches": 81.81
+    },
+    "src/container.ts": {
+      "lines": 100,
+      "statements": 95.23,
+      "functions": 100,
+      "branches": 75
+    },
+    "src/modules/auth/auth.repository.memory.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 92.85
+    },
+    "src/modules/auth/auth.repository.postgres.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 75
+    },
+    "src/modules/auth/auth.repository.ts": {
+      "lines": 0,
+      "statements": 0,
+      "functions": 0,
+      "branches": 0
+    },
+    "src/modules/auth/auth.routes.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 90
+    },
+    "src/modules/auth/auth.schemas.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/auth/auth.service.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/auth/password.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 91.66
+    },
+    "src/modules/configs/configs.repository.memory.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/configs/configs.repository.postgres.ts": {
+      "lines": 100,
+      "statements": 92.3,
+      "functions": 100,
+      "branches": 75
+    },
+    "src/modules/configs/configs.repository.ts": {
+      "lines": 0,
+      "statements": 0,
+      "functions": 0,
+      "branches": 0
+    },
+    "src/modules/configs/configs.routes.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/configs/configs.schemas.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/configs/configs.service.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/licenses/licenses.repository.memory.ts": {
+      "lines": 100,
+      "statements": 95.31,
+      "functions": 100,
+      "branches": 90.62
+    },
+    "src/modules/licenses/licenses.repository.postgres.ts": {
+      "lines": 100,
+      "statements": 98,
+      "functions": 100,
+      "branches": 89.28
+    },
+    "src/modules/licenses/licenses.repository.ts": {
+      "lines": 0,
+      "statements": 0,
+      "functions": 0,
+      "branches": 0
+    },
+    "src/modules/licenses/licenses.routes.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/licenses/licenses.schemas.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 91.66
+    },
+    "src/modules/licenses/licenses.service.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/loader/loader.repository.memory.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/loader/loader.repository.postgres.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/loader/loader.repository.ts": {
+      "lines": 0,
+      "statements": 0,
+      "functions": 0,
+      "branches": 0
+    },
+    "src/modules/loader/loader.routes.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/modules/loader/loader.service.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/config.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/context.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/db/client.ts": {
+      "lines": 83.33,
+      "statements": 85.71,
+      "functions": 75,
+      "branches": 100
+    },
+    "src/shared/db/errors.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/db/memory-store.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/db/migrations.ts": {
+      "lines": 98.41,
+      "statements": 98.68,
+      "functions": 100,
+      "branches": 97.43
+    },
+    "src/shared/db/retry.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/db/rows.ts": {
+      "lines": 0,
+      "statements": 0,
+      "functions": 0,
+      "branches": 0
+    },
+    "src/shared/db/seed.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/errors.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/license-key.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    },
+    "src/shared/logger.ts": {
+      "lines": 100,
+      "statements": 100,
+      "functions": 100,
+      "branches": 100
+    }
+  }
+}

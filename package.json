@@ -25,7 +25,8 @@
     "test:integration": "vitest run --project integration",
     "test:e2e": "npm run build && vitest run --project e2e",
     "test:all": "npm run build && vitest run",
-    "test:coverage": "vitest run --project unit --project integration --coverage",
+    "test:coverage": "vitest run --project unit --project integration --coverage && npm run coverage:ratchet",
+    "coverage:ratchet": "tsx test/support/coverage-ratchet.cli.ts",
     "test:mutation": "stryker run",
     "db:seed": "tsx src/seed.ts"
   },

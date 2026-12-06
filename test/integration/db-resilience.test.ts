@@ -1,3 +1,5 @@
+import { once } from 'node:events';
+import { createServer, type AddressInfo, type Socket } from 'node:net';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { describe, expect, inject, it } from 'vitest';
 import { createPostgresConfigsRepository } from '../../src/modules/configs/configs.repository.postgres.js';
@@ -16,14 +18,49 @@ describe('database failure behaviour (spec §4.7)', () => {
     expect(Date.now() - started).toBeLessThan(6000); // connect_timeout = 5 s, refused is immediate
   });
 
+  it('DB_CONNECT_TIMEOUT_S bounds a connection that hangs instead of being refused', async () => {
+    // A port that accepts TCP and never answers the Postgres handshake — what a stuck Docker port
+    // forward looks like. Refused ports fail instantly and would not prove the setting is wired.
+    const sockets: Socket[] = [];
+    const silent = createServer((socket) => sockets.push(socket)).listen(0, '127.0.0.1');
+    await once(silent, 'listening');
+    const { port } = silent.address() as AddressInfo;
+    try {
+      const started = performance.now();
+      const error: unknown = await createTestApp({
+        DATA_SOURCE: 'postgres',
+        DATABASE_URL: `postgres://x:y@127.0.0.1:${port}/none`,
+        DB_CONNECT_TIMEOUT_S: '1',
+      }).then(
+        () => null,
+        (e: unknown) => e,
+      );
+      const elapsed = performance.now() - started;
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).cause).toMatchObject({ code: 'CONNECT_TIMEOUT' });
+      expect(elapsed).toBeGreaterThanOrEqual(900);
+      expect(elapsed).toBeLessThan(3_000);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      silent.close();
+    }
+  });
+
   it('DB lost at runtime → 503 DB_UNAVAILABLE + Retry-After; /health reports it; version still works', async () => {
     const pg = await new PostgreSqlContainer('postgres:17.6-alpine').start();
     await runMigrations(pg.getConnectionUri());
-    const t = await createTestApp({ DATA_SOURCE: 'postgres', DATABASE_URL: pg.getConnectionUri() });
+    // Each request after the loss opens a fresh connection; with the default 5 s connect timeout a
+    // slow Docker (lima) port forward that hangs instead of refusing ate the whole test budget.
+    const t = await createTestApp({
+      DATA_SOURCE: 'postgres',
+      DATABASE_URL: pg.getConnectionUri(),
+      DB_CONNECT_TIMEOUT_S: '1',
+    });
     try {
       expect((await t.app.inject({ method: 'GET', url: '/health' })).statusCode).toBe(200);
 
       await pg.stop();
+      const lostAt = performance.now();
 
       const health = await t.app.inject({ method: 'GET', url: '/health' });
       expect(health.statusCode).toBe(503);
@@ -32,6 +69,8 @@ describe('database failure behaviour (spec §4.7)', () => {
       const plans = await t.app.inject({ method: 'GET', url: '/api/v1/plans' });
       expect(plans.json()).toMatchObject({ error: { code: 'DB_UNAVAILABLE' } });
       expect((await t.app.inject({ method: 'GET', url: '/version' })).statusCode).toBe(200);
+      // Two DB-backed requests, ≤ 1 s each to give up: the outage is reported fast, not at 5 s+.
+      expect(performance.now() - lostAt).toBeLessThan(4_000);
     } finally {
       await t.close();
     }

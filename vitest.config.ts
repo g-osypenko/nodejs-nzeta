@@ -42,12 +42,8 @@ export default defineConfig({
       exclude: ['src/index.ts', 'src/smoke.ts', 'src/seed.ts', 'src/shared/db/migrate.ts'],
       reporter: ['text-summary', 'text', 'html', 'json-summary'],
       reportsDirectory: 'reports/coverage',
-      thresholds: {
-        // spec.md §6.1
-        'src/modules/loader/**': { lines: 100, branches: 100, functions: 100, statements: 100 },
-        'src/modules/**/*.service.ts': { branches: 90 },
-        'src/shared/**': { branches: 90 },
-      },
+      // No fixed thresholds (Topic 7 §7.8): `npm run test:coverage` ends with a ratchet against the
+      // committed test/coverage-baseline.json — coverage may not fall below the last accepted run.
     },
   },
 });

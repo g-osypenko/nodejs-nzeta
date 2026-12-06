@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryAuthRepository } from '../../../src/modules/auth/auth.repository.memory.js';
 import { createAuthService, type AuthService } from '../../../src/modules/auth/auth.service.js';
 import { createMemoryStore, type MemoryStore } from '../../../src/shared/db/memory-store.js';
@@ -6,6 +6,8 @@ import { AppError } from '../../../src/shared/errors.js';
 import { asUser, runAs } from '../../support/fixtures.js';
 
 const creds = { email: 'alice@test.local', password: 'alice-password' };
+const T0 = new Date('2026-11-09T12:00:00.000Z');
+const TTL_MS = 2 * 3_600_000;
 
 async function codeOf(p: Promise<unknown>): Promise<string | null> {
   return p.then(
@@ -17,13 +19,18 @@ async function codeOf(p: Promise<unknown>): Promise<string | null> {
 describe('auth.service', () => {
   let store: MemoryStore;
   let auth: AuthService;
+  // The service reads time only through `now` (deps), so tests move the clock by data, not by
+  // waiting or faking globals; scrypt's real duration cannot shift any expected value.
+  let clock: Date;
 
   beforeEach(() => {
     store = createMemoryStore();
-    auth = createAuthService({ repo: createMemoryAuthRepository(store), sessionTtlHours: 2 });
-  });
-  afterEach(() => {
-    vi.useRealTimers();
+    clock = T0;
+    auth = createAuthService({
+      repo: createMemoryAuthRepository(store),
+      sessionTtlHours: 2,
+      now: () => clock,
+    });
   });
 
   it('register stores a USER with a scrypt hash, never the plain password', async () => {
@@ -43,11 +50,6 @@ describe('auth.service', () => {
 
   it('login returns an opaque token; only its sha256 is stored; expiry = now + TTL', async () => {
     const user = await auth.register(creds);
-    // Frozen clock (only Date; scrypt timers stay real): the expiry is exact, not "±50 ms",
-    // which flaked on a slower CI runner (+56 ms).
-    vi.useFakeTimers({ toFake: ['Date'] });
-    const now = new Date('2026-11-09T12:00:00.000Z');
-    vi.setSystemTime(now);
     const { token, expiresAt } = await auth.login(creds);
 
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/); // 32 random bytes, base64url
@@ -55,7 +57,8 @@ describe('auth.service', () => {
     expect(session?.userId).toBe(user.id);
     expect(session?.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(session?.tokenHash).not.toBe(token);
-    expect(expiresAt.getTime() - now.getTime()).toBe(2 * 3_600_000);
+    expect(expiresAt).toEqual(new Date(T0.getTime() + TTL_MS));
+    expect(session?.expiresAt).toEqual(expiresAt);
   });
 
   it('login: unknown email and wrong password give the SAME error (no user enumeration)', async () => {
@@ -75,16 +78,16 @@ describe('auth.service', () => {
     expect(await auth.authenticate(token)).toEqual(asUser(user));
     expect(await auth.authenticate('not-a-token')).toBeNull();
 
-    const [session] = [...store.sessions.values()];
-    if (session) session.expiresAt = new Date(Date.now() - 1);
+    clock = new Date(T0.getTime() + TTL_MS + 1);
     expect(await auth.authenticate(token)).toBeNull();
   });
 
   it('authenticate: session at exactly its expiry instant is already dead (boundary)', async () => {
     await auth.register(creds);
     const { token } = await auth.login(creds);
-    const [session] = [...store.sessions.values()];
-    if (session) session.expiresAt = new Date();
+    clock = new Date(T0.getTime() + TTL_MS - 1);
+    expect(await auth.authenticate(token)).not.toBeNull();
+    clock = new Date(T0.getTime() + TTL_MS);
     expect(await auth.authenticate(token)).toBeNull();
   });
 

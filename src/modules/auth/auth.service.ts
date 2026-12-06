@@ -20,12 +20,14 @@ export interface AuthService {
 export interface AuthServiceDeps {
   repo: AuthRepository;
   sessionTtlHours: number;
+  /** Clock as a dependency (Тема 7 §7.5.3): tests pass a fixed instant and assert exact values. */
+  now: () => Date;
 }
 
 /** Only the SHA-256 of a session token is stored, so a DB leak does not leak live sessions. */
 const hashToken = (token: string): string => createHash('sha256').update(token).digest('hex');
 
-export function createAuthService({ repo, sessionTtlHours }: AuthServiceDeps): AuthService {
+export function createAuthService({ repo, sessionTtlHours, now }: AuthServiceDeps): AuthService {
   const service: AuthService = {
     async register({ email, password }) {
       const user = await repo.createUser({
@@ -44,7 +46,7 @@ export function createAuthService({ repo, sessionTtlHours }: AuthServiceDeps): A
         throw new AppError('INVALID_CREDENTIALS', 'Invalid email or password');
       }
       const token = randomBytes(32).toString('base64url');
-      const expiresAt = new Date(Date.now() + sessionTtlHours * 3_600_000);
+      const expiresAt = new Date(now().getTime() + sessionTtlHours * 3_600_000);
       await repo.createSession({ tokenHash: hashToken(token), userId: user.id, expiresAt });
       logger.info({ loginUserId: user.id }, 'session created');
       return { token, expiresAt };
@@ -63,7 +65,7 @@ export function createAuthService({ repo, sessionTtlHours }: AuthServiceDeps): A
     },
 
     async authenticate(token) {
-      return repo.findSessionUser(hashToken(token), new Date());
+      return repo.findSessionUser(hashToken(token), now());
     },
 
     async ensureAdmin(email, password) {

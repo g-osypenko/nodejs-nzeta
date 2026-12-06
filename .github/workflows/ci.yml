@@ -67,7 +67,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - name: unit + integration (Testcontainers Postgres) with coverage thresholds (spec §6.1)
+      - name: unit + integration (Testcontainers Postgres), coverage ratchet vs test/coverage-baseline.json
         run: npm run test:coverage
       - name: e2e — built server process + Postgres over HTTP
         run: npm run test:e2e

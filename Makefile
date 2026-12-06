@@ -1,4 +1,4 @@
-.PHONY: all dev build start typecheck lint format check smoke test test-integration test-e2e coverage mutation migrate seed docker docker-run ci
+.PHONY: all dev build start typecheck lint format check smoke test test-unit test-integration test-e2e coverage mutation migrate seed docker docker-run ci
 
 all: check build test smoke
 
@@ -28,8 +28,12 @@ check:
 smoke:
 	npm run smoke
 
-# Lab 3 — test levels (spec.md §6). Integration and e2e need Docker (Testcontainers).
+# Lab 3 — test levels (spec.md §6). `make test` = ONE command for every level: build, then
+# unit + integration + e2e (Testcontainers starts its own Postgres; needs Docker).
 test:
+	npm run test:all
+
+test-unit:
 	npm test
 
 test-integration:

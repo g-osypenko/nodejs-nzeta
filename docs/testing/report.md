@@ -6,10 +6,12 @@
 
 | Рівень      | Файли                           | Тестів | Час    | Залежності                                             | Команда                                   |
 | :---------- | :------------------------------ | -----: | :----- | :----------------------------------------------------- | :---------------------------------------- |
-| unit        | `test/unit/**` (11 файлів)      |    173 | ~0,7 с | жодних                                                 | `npm test` · `make test`                  |
+| unit        | `test/unit/**` (11 файлів)      |    173 | ~0,7 с | жодних                                                 | `npm test` · `make test-unit`             |
 | integration | `test/integration/**` (4 файли) |     40 | ~10 с  | Docker; свіжий Postgres 17 на кожен прогін             | `npm run test:integration`                |
 | e2e         | `test/e2e/server.e2e.test.ts`   |      5 | ~4 с   | Docker + `npm run build` (процес `node dist/index.js`) | `npm run test:e2e`                        |
 | мутації     | Stryker на unit-наборі          |      — | ~45 с  | жодних                                                 | `npm run test:mutation` · `make mutation` |
+
+Усі три рівні однією командою: `make test` (= `npm run test:all`: збірка, далі unit + integration + e2e; потрібен Docker).
 
 Pre-push хук запускає `build → npm test → smoke`: unit-рівень без Docker, тож хук не залежить від середовища розробника.
 
