@@ -76,6 +76,24 @@ export interface PaymentEventRow {
   receivedAt: Date;
 }
 
+/** A deposit address of one order on one network (migrations/004). Amounts are decimal strings. */
+export interface CryptoInvoiceRow {
+  id: string;
+  orderId: string;
+  method: string;
+  amountDue: string;
+  addressIn: string;
+  ipnToken: string;
+  createdAt: Date;
+}
+
+export interface CryptoReceiptRow {
+  invoiceId: string;
+  txid: string;
+  valueCoin: string;
+  receivedAt: Date;
+}
+
 export type LicenseStatus = 'UNACTIVATED' | 'ACTIVE' | 'BANNED';
 
 export interface LicenseRow {
