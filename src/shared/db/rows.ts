@@ -36,10 +36,20 @@ export interface LoginChallengeRow {
   createdAt: Date;
 }
 
+/** The product a plan sells and a license unlocks (migrations/003). */
+export type LicenseTier = 'ENGINE' | 'READY_ENGINE';
+export type PlanKind = 'SUBSCRIPTION' | 'LIFETIME';
+/** ON_SALE — can be ordered; COMING_SOON — shown, not orderable; RETIRED — hidden. */
+export type PlanStatus = 'ON_SALE' | 'COMING_SOON' | 'RETIRED';
+
 export interface PlanRow {
   id: string;
   name: string;
-  durationDays: number;
+  tier: LicenseTier;
+  kind: PlanKind;
+  status: PlanStatus;
+  /** `null` only for a LIFETIME plan (CHECK plans_duration_matches_kind). */
+  durationDays: number | null;
   priceCents: number;
 }
 
@@ -75,6 +85,7 @@ export interface LicenseRow {
   status: LicenseStatus;
   userId: string | null;
   orderId: string | null;
+  tier: LicenseTier;
   durationDays: number;
   activatedAt: Date | null;
   expiresAt: Date | null;

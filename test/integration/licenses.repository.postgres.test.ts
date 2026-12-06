@@ -28,7 +28,7 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
 
   const newOrder = (
     key = randomUUID(),
-    planId = 'monthly',
+    planId = 'engine-monthly',
   ): ReturnType<LicensesRepository['createOrder']> =>
     repo.createOrder({
       userId: user.id,
@@ -99,11 +99,59 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
     expect(outcomes.filter((o) => o.kind === 'DUPLICATE')).toHaveLength(9);
   });
 
+  it('plan reference data after migrations: legacy plans retired, the database guards the term', async () => {
+    const statuses = await sql<{ id: string; status: string }[]>`
+      SELECT id, status FROM plans WHERE id IN ('monthly', 'quarterly', 'yearly') ORDER BY id`;
+    expect(statuses.every((p) => p.status === 'RETIRED')).toBe(true);
+    expect((await repo.listPlans()).map((p) => p.id)).toEqual([
+      'engine-monthly',
+      'engine-quarterly',
+      'ready-monthly',
+      'ready-quarterly',
+      'lifetime',
+    ]);
+    // CHECK plans_duration_matches_kind: lifetime has no term, a subscription always has one.
+    const violation = (p: Promise<unknown>): Promise<unknown> =>
+      p.then(
+        () => null,
+        (e: unknown) => (e as { constraint_name?: string }).constraint_name,
+      );
+    expect(
+      await violation(sql`
+        INSERT INTO plans (id, name, kind, duration_days, price_cents)
+        VALUES ('bad-lifetime', 'x', 'LIFETIME', 30, 0)`),
+    ).toBe('plans_duration_matches_kind');
+    expect(
+      await violation(sql`
+        INSERT INTO plans (id, name, kind, duration_days, price_cents)
+        VALUES ('bad-sub', 'x', 'SUBSCRIPTION', NULL, 0)`),
+    ).toBe('plans_duration_matches_kind');
+  });
+
+  it('payment copies the plan tier into the license and the key prefix follows it', async () => {
+    const { order } = await newOrder(randomUUID(), 'ready-quarterly');
+    const outcome = await repo.applyPayment({
+      eventId: `evt_${randomUUID()}`,
+      orderId: order.id,
+      result: 'SUCCEEDED',
+      generateKey: generateLicenseKey,
+    });
+    expect(outcome.kind === 'PAID' && outcome.licenseKey).toMatch(/^RE-/);
+    const [row] = await sql<{ tier: string; durationDays: number }[]>`
+      SELECT tier, duration_days FROM licenses WHERE order_id = ${order.id}`;
+    expect(row).toEqual({ tier: 'READY_ENGINE', durationDays: 90 });
+  });
+
   it('license key collision is resolved inside the transaction (ON CONFLICT + regenerate)', async () => {
     const taken = (
-      await repo.issueLicense({ userId: null, durationDays: 1, generateKey: generateLicenseKey })
+      await repo.issueLicense({
+        userId: null,
+        tier: 'ENGINE',
+        durationDays: 1,
+        generateKey: generateLicenseKey,
+      })
     ).key;
-    const fresh = generateLicenseKey();
+    const fresh = generateLicenseKey('ENGINE');
     const keys = [taken, taken, fresh];
     const { order } = await newOrder();
 
@@ -111,7 +159,7 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       eventId: `evt_${randomUUID()}`,
       orderId: order.id,
       result: 'SUCCEEDED',
-      generateKey: () => keys.shift() ?? generateLicenseKey(),
+      generateKey: () => keys.shift() ?? generateLicenseKey('ENGINE'),
     });
 
     expect(outcome).toEqual({ kind: 'PAID', licenseKey: fresh });
@@ -119,7 +167,12 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
 
   it('gives up after 5 colliding keys and rolls the whole payment back', async () => {
     const taken = (
-      await repo.issueLicense({ userId: null, durationDays: 1, generateKey: generateLicenseKey })
+      await repo.issueLicense({
+        userId: null,
+        tier: 'ENGINE',
+        durationDays: 1,
+        generateKey: generateLicenseKey,
+      })
     ).key;
     const { order } = await newOrder();
     const eventId = `evt_${randomUUID()}`;
@@ -152,6 +205,7 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
     for (let i = 0; i < 25; i += 1) {
       await repo.issueLicense({
         userId: user.id,
+        tier: 'ENGINE',
         durationDays: 1,
         generateKey: generateLicenseKey,
       });

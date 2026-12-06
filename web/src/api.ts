@@ -6,11 +6,20 @@
  * Errors always have the shape of spec.md §3: { error: { code, message }, requestId, processId }.
  */
 
+/** The product a plan sells and a key unlocks; key prefix EN- / RE-. */
+export type Tier = 'ENGINE' | 'READY_ENGINE';
+
 export interface Plan {
   id: string;
   name: string;
-  durationDays: number;
-  priceCents: number;
+  tier: Tier;
+  kind: 'SUBSCRIPTION' | 'LIFETIME';
+  /** COMING_SOON plans are shown but cannot be ordered. */
+  status: 'ON_SALE' | 'COMING_SOON';
+  /** `null` for a lifetime plan. */
+  durationDays: number | null;
+  /** `null` while the plan is not on sale. */
+  priceCents: number | null;
 }
 
 export interface User {
@@ -40,6 +49,7 @@ export interface License {
   id: string;
   key: string;
   status: 'UNACTIVATED' | 'ACTIVE' | 'BANNED' | 'EXPIRED';
+  tier: Tier;
   hwid: string | null;
   durationDays: number;
   activatedAt: string | null;

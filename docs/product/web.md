@@ -4,12 +4,12 @@
 
 ## Що вже є (каркас, `product/web`)
 
-| Сторінка          | Маршрут                   | API                                                                               |
-| :---------------- | :------------------------ | :-------------------------------------------------------------------------------- |
-| Тарифи + «Купити» | `/`                       | `GET plans`, `POST orders` (новий `Idempotency-Key` на клік)                      |
-| Вхід за кодом     | `/login`, `/login/verify` | `POST auth/code`, `POST auth/code/verify`, `POST auth/link/verify`, `GET auth/me` |
-| Мої ліцензії      | `/licenses`               | `GET licenses`                                                                    |
-| Стан замовлення   | `/orders/:id`             | `GET orders/:id`                                                                  |
+| Сторінка          | Маршрут                   | API                                                                                                                                                                        |
+| :---------------- | :------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Тарифи + «Купити» | `/`                       | `GET plans`, `POST orders` (новий `Idempotency-Key` на клік); Engine / Ready Engine, перемикач «місяць / квартал», Lifetime «скоро» ([lifetime-plan.md](lifetime-plan.md)) |
+| Вхід за кодом     | `/login`, `/login/verify` | `POST auth/code`, `POST auth/code/verify`, `POST auth/link/verify`, `GET auth/me`                                                                                          |
+| Мої ліцензії      | `/licenses`               | `GET licenses`                                                                                                                                                             |
+| Стан замовлення   | `/orders/:id`             | `GET orders/:id`                                                                                                                                                           |
 
 Запуск локально: `npm run dev` (API на `:3000`) + `npm run web:dev` → http://localhost:5173. Прод-збірка: `npm run web:build`, потім `WEB_DIST_DIR=web/dist npm start` → http://127.0.0.1:3000.
 

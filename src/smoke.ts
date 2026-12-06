@@ -113,7 +113,7 @@ async function scenario(app: App, outbox: readonly SentMail[]): Promise<void> {
     'GET /auth/me without a session → 401',
   );
   res = await call('POST', '/api/v1/orders', {
-    body: { planId: 'monthly' },
+    body: { planId: 'engine-monthly' },
     headers: {
       cookie: `lch_session=${token}`,
       'idempotency-key': randomUUID(),
@@ -126,11 +126,19 @@ async function scenario(app: App, outbox: readonly SentMail[]): Promise<void> {
 
   process.stdout.write('licenses: checkout\n');
   res = await call('GET', '/api/v1/plans');
-  check(res.statusCode === 200 && res.json<unknown[]>().length === 3, 'GET /plans → 3 plans', res);
-  res = await call('POST', '/api/v1/orders', { token, body: { planId: 'monthly' } });
+  check(
+    res.statusCode === 200 && res.json<unknown[]>().length === 5,
+    'GET /plans → 4 on sale + lifetime coming soon',
+    res,
+  );
+  res = await call('POST', '/api/v1/orders', { token, body: { planId: 'engine-monthly' } });
   check(errorCode(res) === 'VALIDATION_ERROR', 'order without Idempotency-Key → 400', res);
   const idem = { 'idempotency-key': randomUUID() };
-  res = await call('POST', '/api/v1/orders', { token, body: { planId: 'monthly' }, headers: idem });
+  res = await call('POST', '/api/v1/orders', {
+    token,
+    body: { planId: 'engine-monthly' },
+    headers: idem,
+  });
   check(
     res.statusCode === 201 && json(res)['status'] === 'PENDING',
     'create order → 201 PENDING',
@@ -139,13 +147,21 @@ async function scenario(app: App, outbox: readonly SentMail[]): Promise<void> {
   const orderId = String(json(res)['id']);
   const processId = String(json(res)['processId']);
   check(res.headers['x-process-id'] === processId, 'response carries business-process id');
-  res = await call('POST', '/api/v1/orders', { token, body: { planId: 'monthly' }, headers: idem });
+  res = await call('POST', '/api/v1/orders', {
+    token,
+    body: { planId: 'engine-monthly' },
+    headers: idem,
+  });
   check(
     res.statusCode === 200 && json(res)['id'] === orderId,
     'replay same key → 200 same order',
     res,
   );
-  res = await call('POST', '/api/v1/orders', { token, body: { planId: 'yearly' }, headers: idem });
+  res = await call('POST', '/api/v1/orders', {
+    token,
+    body: { planId: 'ready-quarterly' },
+    headers: idem,
+  });
   check(errorCode(res) === 'IDEMPOTENCY_CONFLICT', 'same key, other plan → 409', res);
 
   const secret = { 'x-webhook-secret': config.webhookSecret };
@@ -172,8 +188,8 @@ async function scenario(app: App, outbox: readonly SentMail[]): Promise<void> {
   res = await call('GET', `/api/v1/orders/${orderId}`, { token });
   const licenseKey = String(json(res)['licenseKey']);
   check(
-    json(res)['status'] === 'PAID' && /^APP-/.test(licenseKey),
-    'GET order → PAID with key',
+    json(res)['status'] === 'PAID' && /^EN-/.test(licenseKey),
+    'GET order → PAID with an Engine key (EN-)',
     res,
   );
   res = await call('GET', '/api/v1/licenses', { token });

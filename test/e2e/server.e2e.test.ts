@@ -149,11 +149,17 @@ describe('e2e: built server process + Postgres over HTTP', () => {
     const plans = await fetch(`${base}/api/v1/plans`).then(
       (r) => r.json() as Promise<{ id: string }[]>,
     );
-    expect(plans.map((p) => p.id)).toEqual(['monthly', 'quarterly', 'yearly']);
+    expect(plans.map((p) => p.id)).toEqual([
+      'engine-monthly',
+      'engine-quarterly',
+      'ready-monthly',
+      'ready-quarterly',
+      'lifetime',
+    ]);
 
     const order = await api('POST', '/api/v1/orders', {
       token,
-      body: { planId: 'yearly' },
+      body: { planId: 'ready-quarterly' },
       headers: { 'idempotency-key': randomUUID() },
     });
     expect(order.status).toBe(201);
@@ -170,7 +176,8 @@ describe('e2e: built server process + Postgres over HTTP', () => {
     const bound = await api('POST', '/api/v1/loader/handshake', {
       body: { license_key: key, hwid: 'HWID-E2E-0001' },
     });
-    expect(bound.body).toMatchObject({ status: 'OK', action: 'BOUND' });
+    expect(key).toMatch(/^RE-/); // Ready Engine key
+    expect(bound.body).toMatchObject({ status: 'OK', action: 'BOUND', tier: 'READY_ENGINE' });
     const again = await api('POST', '/api/v1/loader/handshake', {
       body: { license_key: key, hwid: 'HWID-E2E-0001' },
     });
@@ -194,7 +201,7 @@ describe('e2e: built server process + Postgres over HTTP', () => {
     const token = await signIn(email);
     const order = await api('POST', '/api/v1/orders', {
       token,
-      body: { planId: 'monthly' },
+      body: { planId: 'engine-monthly' },
       headers: { 'idempotency-key': randomUUID() },
     });
     const processId = String(order.body['processId']);

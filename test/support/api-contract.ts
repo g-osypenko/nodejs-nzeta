@@ -61,7 +61,9 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
       return set.value;
     }
 
-    async function buyLicense(planId = 'monthly'): Promise<{ orderId: string; key: string }> {
+    async function buyLicense(
+      planId = 'engine-monthly',
+    ): Promise<{ orderId: string; key: string }> {
       const res = await call('POST', '/api/v1/orders', {
         token,
         body: { planId },
@@ -252,7 +254,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         const cookie = await signIn(`csrf-${randomUUID()}@test.local`);
         const order = (headers: Record<string, string>): Promise<LightMyRequestResponse> =>
           call('POST', '/api/v1/orders', {
-            body: { planId: 'monthly' },
+            body: { planId: 'engine-monthly' },
             headers: { cookie, 'idempotency-key': randomUUID(), ...headers },
           });
 
@@ -291,20 +293,54 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
       });
     });
 
+    describe('plans: two products, lifetime announced', () => {
+      it('GET /plans: Engine and Ready Engine on sale, lifetime coming soon without a price', async () => {
+        const plans = (await call('GET', '/api/v1/plans')).json<Json[]>();
+        expect(plans.map((p) => [p['id'], p['tier'], p['durationDays'], p['priceCents']])).toEqual([
+          ['engine-monthly', 'ENGINE', 30, 1100],
+          ['engine-quarterly', 'ENGINE', 90, 3000],
+          ['ready-monthly', 'READY_ENGINE', 30, 1600],
+          ['ready-quarterly', 'READY_ENGINE', 90, 4300],
+          ['lifetime', 'READY_ENGINE', null, null],
+        ]);
+        expect(plans.at(-1)).toMatchObject({ kind: 'LIFETIME', status: 'COMING_SOON' });
+      });
+
+      it('ordering lifetime or a retired plan → 409 PLAN_NOT_AVAILABLE', async () => {
+        for (const planId of ['lifetime', 'monthly']) {
+          const res = await call('POST', '/api/v1/orders', {
+            token,
+            body: { planId },
+            headers: { 'idempotency-key': randomUUID() },
+          });
+          expect([res.statusCode, code(res)]).toEqual([409, 'PLAN_NOT_AVAILABLE']);
+        }
+      });
+
+      it('a Ready Engine purchase gives an RE- key; the handshake and my licenses report the tier', async () => {
+        const { key } = await buyLicense('ready-monthly');
+        expect(key).toMatch(/^RE-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+        const hs = body(await handshake(key, `HWID-TIER-${randomUUID().slice(0, 8)}`));
+        expect(hs).toMatchObject({ action: 'BOUND', tier: 'READY_ENGINE' });
+        const mine = (await call('GET', '/api/v1/licenses', { token })).json<Json[]>();
+        expect(mine.find((l) => l['key'] === key)?.['tier']).toBe('READY_ENGINE');
+      });
+    });
+
     describe('checkout (spec §4.5)', () => {
       it('order needs Idempotency-Key; replay returns the same order; other plan → 409', async () => {
         expect(
-          code(await call('POST', '/api/v1/orders', { token, body: { planId: 'monthly' } })),
+          code(await call('POST', '/api/v1/orders', { token, body: { planId: 'engine-monthly' } })),
         ).toBe('VALIDATION_ERROR');
         const headers = { 'idempotency-key': randomUUID() };
         const first = await call('POST', '/api/v1/orders', {
           token,
-          body: { planId: 'monthly' },
+          body: { planId: 'engine-monthly' },
           headers,
         });
         const replay = await call('POST', '/api/v1/orders', {
           token,
-          body: { planId: 'monthly' },
+          body: { planId: 'engine-monthly' },
           headers,
         });
         expect([first.statusCode, replay.statusCode]).toEqual([201, 200]);
@@ -312,7 +348,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(replay.headers['x-process-id']).toBe(body(first)['processId']);
         const other = await call('POST', '/api/v1/orders', {
           token,
-          body: { planId: 'yearly' },
+          body: { planId: 'ready-quarterly' },
           headers,
         });
         expect(code(other)).toBe('IDEMPOTENCY_CONFLICT');
@@ -322,7 +358,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         const headers = { 'idempotency-key': randomUUID() };
         const created = await call('POST', '/api/v1/orders', {
           token,
-          body: { planId: 'quarterly' },
+          body: { planId: 'engine-quarterly' },
           headers,
         });
         const orderId = String(body(created)['id']);
@@ -353,7 +389,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         const after = (await call('GET', '/api/v1/licenses', { token })).json<Json[]>();
         expect(after.length).toBe(before + 1);
         const order = body(await call('GET', `/api/v1/orders/${orderId}`, { token }));
-        expect(order).toMatchObject({ status: 'PAID', planId: 'quarterly' });
+        expect(order).toMatchObject({ status: 'PAID', planId: 'engine-quarterly' });
         expect(
           after.some((l) => l['key'] === order['licenseKey'] && l['durationDays'] === 90),
         ).toBe(true);
@@ -363,7 +399,11 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         const headers = { 'idempotency-key': randomUUID() };
         const orderId = String(
           body(
-            await call('POST', '/api/v1/orders', { token, body: { planId: 'monthly' }, headers }),
+            await call('POST', '/api/v1/orders', {
+              token,
+              body: { planId: 'engine-monthly' },
+              headers,
+            }),
           )['id'],
         );
         const res = await call('POST', '/api/v1/payments/webhook', {
@@ -532,7 +572,8 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
             body: { durationDays: 3, userId },
           }),
         );
-        expect(issued).toMatchObject({ status: 'UNACTIVATED', durationDays: 3 });
+        expect(issued).toMatchObject({ status: 'UNACTIVATED', durationDays: 3, tier: 'ENGINE' });
+        expect(String(issued['key'])).toMatch(/^EN-/);
         const first = body(await handshake(String(issued['key']), 'HWID-ADMIN-0001'));
 
         const reset = await call(
@@ -550,6 +591,27 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
           token: adminToken,
         });
         expect(code(await handshake(String(issued['key']), 'HWID-ADMIN-0002'))).toBe('KEY_BANNED');
+      });
+
+      it('admin issues a Ready Engine key: RE- prefix, handshake reports READY_ENGINE', async () => {
+        const issued = body(
+          await call('POST', '/api/v1/admin/licenses', {
+            token: adminToken,
+            body: { durationDays: 3, userId, tier: 'READY_ENGINE' },
+          }),
+        );
+        expect(issued).toMatchObject({ tier: 'READY_ENGINE' });
+        expect(String(issued['key'])).toMatch(/^RE-/);
+        const hs = body(await handshake(String(issued['key']), 'HWID-ADMIN-RE01'));
+        expect(hs['tier']).toBe('READY_ENGINE');
+        expect(
+          code(
+            await call('POST', '/api/v1/admin/licenses', {
+              token: adminToken,
+              body: { durationDays: 3, tier: 'GOLD' },
+            }),
+          ),
+        ).toBe('VALIDATION_ERROR');
       });
 
       it('issue to a missing user → 404 on every data source (spec §4.10); unknown id → 404', async () => {

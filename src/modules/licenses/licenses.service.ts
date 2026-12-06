@@ -5,7 +5,7 @@ import {
   requireRole,
   requireUser,
 } from '../../shared/context.js';
-import type { LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
 import { generateLicenseKey } from '../../shared/license-key.js';
 import { logger } from '../../shared/logger.js';
@@ -31,7 +31,11 @@ export interface LicensesService {
   myLicenses(): Promise<LicenseRow[]>;
   adminList(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
   adminUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
-  adminIssue(input: { userId: string | null; durationDays: number }): Promise<LicenseRow>;
+  adminIssue(input: {
+    userId: string | null;
+    tier: LicenseTier;
+    durationDays: number;
+  }): Promise<LicenseRow>;
   adminBan(id: string): Promise<LicenseRow>;
   adminResetHwid(id: string): Promise<LicenseRow>;
 }
@@ -60,6 +64,9 @@ export function createLicensesService({
       const user = requireUser();
       const plan = await repo.findPlan(planId);
       if (!plan) throw notFound('Plan');
+      if (plan.status !== 'ON_SALE') {
+        throw new AppError('PLAN_NOT_AVAILABLE', `Plan ${plan.id} cannot be ordered`);
+      }
 
       const result = await repo.createOrder({
         userId: user.id,
@@ -119,10 +126,11 @@ export function createLicensesService({
       return repo.listUsers(filter);
     },
 
-    async adminIssue({ userId, durationDays }) {
+    async adminIssue({ userId, tier, durationDays }) {
       requireRole('ADMIN');
       const license = await repo.issueLicense({
         userId,
+        tier,
         durationDays,
         generateKey: generateLicenseKey,
       });

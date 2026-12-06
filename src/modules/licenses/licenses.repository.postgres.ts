@@ -1,7 +1,7 @@
 import type { TransactionSql } from 'postgres';
 import type { Db } from '../../shared/db/client.js';
 import { withRetry } from '../../shared/db/retry.js';
-import type { LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
 import type {
   LicensesRepository,
@@ -21,13 +21,14 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
     tx: TransactionSql,
     userId: string | null,
     orderId: string | null,
+    tier: LicenseTier,
     durationDays: number,
-    generateKey: () => string,
+    generateKey: (tier: LicenseTier) => string,
   ): Promise<LicenseRow> {
     for (let attempt = 1; attempt <= MAX_KEY_ATTEMPTS; attempt += 1) {
       const [row] = await tx<LicenseRow[]>`
-        INSERT INTO licenses (key, user_id, order_id, duration_days)
-        VALUES (${generateKey()}, ${userId}, ${orderId}, ${durationDays})
+        INSERT INTO licenses (key, user_id, order_id, tier, duration_days)
+        VALUES (${generateKey(tier)}, ${userId}, ${orderId}, ${tier}, ${durationDays})
         ON CONFLICT (key) DO NOTHING
         RETURNING *`;
       if (row) return row;
@@ -37,7 +38,10 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
 
   const repository: LicensesRepository = {
     async listPlans() {
-      return sql<PlanRow[]>`SELECT * FROM plans ORDER BY duration_days`;
+      return sql<PlanRow[]>`
+        SELECT * FROM plans
+        WHERE status <> 'RETIRED'
+        ORDER BY kind = 'LIFETIME', tier, duration_days, id`;
     },
 
     async findPlan(id) {
@@ -76,8 +80,10 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       // so re-running it after a transient failure is safe.
       return withRetry('applyPayment', () =>
         sql.begin(async (tx) => {
-          const [order] = await tx<(OrderRow & { durationDays: number })[]>`
-            SELECT o.*, p.duration_days
+          const [order] = await tx<
+            (OrderRow & { durationDays: number | null; tier: LicenseTier })[]
+          >`
+            SELECT o.*, p.duration_days, p.tier
             FROM orders o JOIN plans p ON p.id = o.plan_id
             WHERE o.id = ${orderId}
             FOR UPDATE OF o`;
@@ -97,11 +103,18 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
             await tx`UPDATE orders SET status = 'FAILED' WHERE id = ${orderId}`;
             return { kind: 'FAILED' as const };
           }
+          if (order.durationDays === null) {
+            // createOrder only accepts ON_SALE plans, and a lifetime plan is not sold yet.
+            throw new Error(
+              `plan ${order.planId} has no term: lifetime licenses are not issued yet`,
+            );
+          }
           await tx`UPDATE orders SET status = 'PAID', paid_at = now() WHERE id = ${orderId}`;
           const license = await insertLicense(
             tx,
             order.userId,
             order.id,
+            order.tier,
             order.durationDays,
             generateKey,
           );
@@ -137,7 +150,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         LIMIT ${limit} OFFSET ${offset}`;
     },
 
-    async issueLicense({ userId, durationDays, generateKey }) {
+    async issueLicense({ userId, tier, durationDays, generateKey }) {
       return sql.begin(async (tx) => {
         if (userId !== null) {
           // Check the FK target up front (FOR KEY SHARE blocks a concurrent delete) instead of
@@ -145,7 +158,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
           const [owner] = await tx`SELECT 1 FROM users WHERE id = ${userId} FOR KEY SHARE`;
           if (!owner) throw notFound('User');
         }
-        return insertLicense(tx, userId, null, durationDays, generateKey);
+        return insertLicense(tx, userId, null, tier, durationDays, generateKey);
       });
     },
 
