@@ -105,8 +105,24 @@ const uk = {
     summary: 'Тариф',
     created: 'створено',
     pending: 'очікує оплати',
-    pendingNote:
-      'Оплату підтверджує платіжний провайдер. Його ще не підключено, тож замовлення лишається в цьому стані.',
+    pendingNote: 'Оберіть мережу USDT: покажемо адресу й точну суму. Ключ з’явиться тут сам.',
+    payWith: 'Оплатити USDT у мережі',
+    networkNames: {
+      trc20_usdt: 'TRON (TRC-20)',
+      bep20_usdt: 'BNB Chain (BEP-20)',
+      polygon_usdt: 'Polygon',
+      ton_usdt: 'TON',
+    } as Record<string, string>,
+    send: 'Надішліть рівно',
+    to: 'на адресу',
+    copy: 'Копіювати',
+    copied: 'Скопійовано',
+    onlyNetwork: (network: string): string =>
+      `Лише в мережі ${network}. Переказ з іншої мережі не дійде, навіть якщо адреса підходить.`,
+    feesNote:
+      'У суму вже входять комісії платіжного провайдера й мережі. Якщо біржа знімає комісію за виведення з суми, надішліть стільки, щоб дійшло не менше вказаного; недостачу можна доплатити на ту саму адресу.',
+    waiting: 'Чекаємо на переказ… сторінка оновлюється сама.',
+    devPay: 'Локально (фейковий провайдер) оплату імітує команда:',
     refresh: 'Оновити стан',
     paid: 'оплачено',
     yourKey: 'Ваш ключ:',
@@ -151,6 +167,9 @@ const uk = {
     DB_UNAVAILABLE: 'Сервіс тимчасово недоступний. Спробуйте за хвилину.',
     NOT_FOUND: 'Не знайдено.',
     PLAN_NOT_AVAILABLE: 'Цей тариф зараз не продається. Оновіть сторінку й оберіть інший.',
+    PAYMENT_METHOD_UNAVAILABLE: 'Ця мережа зараз не приймається. Оберіть іншу.',
+    PAYMENTS_UNAVAILABLE: 'Платіжний провайдер не відповідає. Спробуйте за хвилину.',
+    ORDER_NOT_PAYABLE: 'Замовлення вже закрите. Оновіть сторінку.',
   } as Record<string, string>,
 };
 
@@ -245,7 +264,24 @@ const en: Messages = {
     created: 'created',
     pending: 'awaiting payment',
     pendingNote:
-      'The payment provider confirms the payment. It is not connected yet, so the order stays in this state.',
+      'Choose a USDT network: we will show the address and the exact amount. Your key will appear here.',
+    payWith: 'Pay USDT on',
+    networkNames: {
+      trc20_usdt: 'TRON (TRC-20)',
+      bep20_usdt: 'BNB Chain (BEP-20)',
+      polygon_usdt: 'Polygon',
+      ton_usdt: 'TON',
+    },
+    send: 'Send exactly',
+    to: 'to the address',
+    copy: 'Copy',
+    copied: 'Copied',
+    onlyNetwork: (network) =>
+      `On ${network} only. A transfer from another network will not arrive, even if the address looks valid.`,
+    feesNote:
+      'The amount already includes the payment provider and network fees. If your exchange takes its withdrawal fee out of the amount, send enough for at least this much to arrive; you can top up a shortfall to the same address.',
+    waiting: 'Waiting for the transfer… this page refreshes by itself.',
+    devPay: 'Locally (fake provider) simulate the payment with:',
     refresh: 'Refresh',
     paid: 'paid',
     yourKey: 'Your key:',
@@ -291,6 +327,9 @@ const en: Messages = {
     NOT_FOUND: 'Not found.',
     PLAN_NOT_AVAILABLE:
       'This plan is not on sale right now. Reload the page and choose another one.',
+    PAYMENT_METHOD_UNAVAILABLE: 'This network is not accepted right now. Choose another one.',
+    PAYMENTS_UNAVAILABLE: 'The payment provider does not answer. Try again in a minute.',
+    ORDER_NOT_PAYABLE: 'The order is already closed. Reload the page.',
   },
 };
 

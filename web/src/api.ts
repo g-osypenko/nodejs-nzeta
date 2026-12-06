@@ -57,6 +57,24 @@ export interface License {
   createdAt: string;
 }
 
+/** A stablecoin network the buyer can pay on, e.g. { id: 'trc20_usdt', network: 'TRC20', token: 'USDT' }. */
+export interface CryptoMethod {
+  id: string;
+  network: string;
+  token: string;
+}
+
+/** Where and how much to send for one order on one network. */
+export interface CryptoInvoice {
+  id: string;
+  orderId: string;
+  method: string;
+  /** Exact amount, decimal string in the token. */
+  amount: string;
+  address: string;
+  createdAt: string;
+}
+
 export interface ConfigSummary {
   name: string;
   updatedAt: string;
@@ -136,6 +154,10 @@ export const api = {
     request('/auth/link/verify', { method: 'POST', body: { token } }),
   logout: (): Promise<void> => request('/auth/logout', { method: 'POST' }),
   me: (): Promise<User> => request('/auth/me'),
+  cryptoMethods: (): Promise<CryptoMethod[]> => request('/payments/crypto-methods'),
+  /** Same order and network → the same address and amount. */
+  cryptoInvoice: (orderId: string, method: string): Promise<CryptoInvoice> =>
+    request(`/orders/${orderId}/crypto`, { method: 'POST', body: { method } }),
   createOrder: (planId: string, idempotencyKey: string): Promise<Order> =>
     request('/orders', {
       method: 'POST',
