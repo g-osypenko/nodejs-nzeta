@@ -83,7 +83,7 @@ export function PlansPage(): ReactElement {
     api.plans().then(setPlans).catch(setFailure);
   }, []);
 
-  const buy = async (planId: string): Promise<void> => {
+  const buy = async (planId: string, readyModel: string | null): Promise<void> => {
     if (user === null) {
       await navigate(`/login?next=${encodeURIComponent('/')}`);
       return;
@@ -92,7 +92,7 @@ export function PlansPage(): ReactElement {
     setFailure(null);
     try {
       // One key per click: a retried request (double click, flaky network) returns the same order.
-      const order = await api.createOrder(planId, crypto.randomUUID());
+      const order = await api.createOrder(planId, crypto.randomUUID(), readyModel);
       await navigate(`/orders/${order.id}`);
     } catch (e) {
       setFailure(e);
@@ -171,7 +171,7 @@ export function PlansPage(): ReactElement {
                           role="group"
                           aria-label={t.plans.pickModel}
                         >
-                          {READY_MODELS.map((m, n) => (
+                          {READY_MODELS.map((m) => (
                             <button
                               key={m.id}
                               type="button"
@@ -180,7 +180,7 @@ export function PlansPage(): ReactElement {
                               onClick={() => setModel(m.id)}
                             >
                               <img src={icon} alt="" className="service-logo" />
-                              <span className="service-name">{t.plans.modelName(n + 1)}</span>
+                              <span className="service-name">{m.id}</span>
                               <span className="service-meta">{t.plans.modelSoon}</span>
                             </button>
                           ))}
@@ -194,7 +194,7 @@ export function PlansPage(): ReactElement {
                         type="button"
                         className="button"
                         disabled={buying !== null || (tier === 'READY_ENGINE' && model === null)}
-                        onClick={() => void buy(plan.id)}
+                        onClick={() => void buy(plan.id, tier === 'READY_ENGINE' ? model : null)}
                       >
                         {buying === plan.id ? t.plans.buying : t.plans.toPayment}
                       </button>

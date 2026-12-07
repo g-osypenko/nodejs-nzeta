@@ -43,6 +43,8 @@ export interface Order {
   createdAt: string;
   paidAt: string | null;
   licenseKey: string | null;
+  /** Ready model of a Ready Engine order (OW, RW, AL); `null` for Engine. */
+  model: string | null;
   /** GET /orders/:id only: the crypto invoice to show while the order is PENDING. */
   crypto?: CryptoInvoice | null;
 }
@@ -52,6 +54,8 @@ export interface License {
   key: string;
   status: 'UNACTIVATED' | 'ACTIVE' | 'BANNED' | 'EXPIRED';
   tier: Tier;
+  /** Ready model the key brings (its prefix); `null` for Engine and admin-issued keys. */
+  model: string | null;
   hwid: string | null;
   durationDays: number;
   activatedAt: string | null;
@@ -192,10 +196,11 @@ export const api = {
   /** Same order and network → the same address and amount. */
   cryptoInvoice: (orderId: string, method: string): Promise<CryptoInvoice> =>
     request(`/orders/${orderId}/crypto`, { method: 'POST', body: { method } }),
-  createOrder: (planId: string, idempotencyKey: string): Promise<Order> =>
+  /** `model`: the ready model for a Ready Engine plan; Engine takes none. */
+  createOrder: (planId: string, idempotencyKey: string, model: string | null): Promise<Order> =>
     request('/orders', {
       method: 'POST',
-      body: { planId },
+      body: model === null ? { planId } : { planId, model },
       headers: { 'idempotency-key': idempotencyKey },
     }),
   order: (id: string): Promise<Order> => request(`/orders/${id}`),
