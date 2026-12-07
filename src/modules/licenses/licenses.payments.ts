@@ -3,8 +3,21 @@
  * this interface; the composition root picks PayGate.to or the fake one for development and tests.
  */
 
-/** Stablecoin networks offered to buyers, in display order (provider coin ids). */
-export const CRYPTO_METHODS = ['trc20_usdt', 'bep20_usdt', 'polygon_usdt', 'ton_usdt'] as const;
+/**
+ * Stablecoin networks offered to buyers, in display order (provider coin ids). A method is shown
+ * only when its address family has a payout wallet (PayGate: EVM 0x… serves BEP20 and Polygon,
+ * TRON T…, Solana base58, TON UQ…).
+ */
+export const CRYPTO_METHODS = [
+  'trc20_usdt',
+  'bep20_usdt',
+  'bep20_usdc',
+  'polygon_usdt',
+  'polygon_usdc',
+  'sol_usdt',
+  'sol_usdc',
+  'ton_usdt',
+] as const;
 export type CryptoMethod = (typeof CRYPTO_METHODS)[number];
 
 export function isCryptoMethod(value: string): value is CryptoMethod {

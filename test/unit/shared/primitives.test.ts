@@ -140,6 +140,25 @@ describe('config (env validation, fail fast)', () => {
     expect(none.payments).toEqual({ provider: 'none', cardProviderFeeRate: 0.04, paygate: null });
   });
 
+  it('PAYGATE_WALLET_SOL: a base58 Solana address is a payout wallet on its own; anything else is refused', () => {
+    const paygate = {
+      ...base,
+      DATA_SOURCE: 'memory',
+      PAYMENTS_PROVIDER: 'paygate',
+      PAYGATE_API_DOMAIN: 'api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to',
+      PAYGATE_CALLBACK_URL: 'https://shop.example.com/api/v1/payments/crypto/callback',
+      PAYGATE_CALLBACK_SECRET: 'a'.repeat(64),
+    };
+    const sol = '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU';
+    expect(loadConfig({ ...paygate, PAYGATE_WALLET_SOL: sol }).payments.paygate?.wallets).toEqual({
+      sol,
+    });
+    // 0 and O are not base58: a mistyped address fails at startup, not at the first payment.
+    expect(() => loadConfig({ ...paygate, PAYGATE_WALLET_SOL: 'O'.repeat(44) })).toThrow(
+      /PAYGATE_WALLET_SOL/,
+    );
+  });
+
   it('PAYGATE_API_DOMAIN: the dedicated endpoint or an own domain, never the shared one', () => {
     const paygate = {
       ...base,

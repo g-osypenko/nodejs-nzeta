@@ -280,20 +280,27 @@ function CryptoPayment({
   };
 
   const network = invoice ? (t.order.networkNames[invoice.method] ?? invoice.method) : '';
+  // "sol_usdc" → "USDC": the coin to send.
+  const token = invoice ? (invoice.method.split('_')[1] ?? 'usdt').toUpperCase() : '';
+  const tron = invoice?.method === 'trc20_usdt';
 
   if (invoice?.status === 'PARTIAL') {
     return (
       <div className="crypto-pay">
         <div className="invoice">
-          <p>{t.order.partial(invoice.received, invoice.amount)}</p>
+          <p>{t.order.partial(invoice.received, invoice.amount, token)}</p>
           <p>
-            {t.order.sendRest} <strong className="amount">{invoice.remaining} USDT</strong>{' '}
+            {t.order.sendRest}{' '}
+            <strong className="amount">
+              {invoice.remaining} {token}
+            </strong>{' '}
             <CopyButton text={invoice.remaining} /> {t.order.sameAddress}
           </p>
           <p>
             <code className="key">{invoice.address}</code> <CopyButton text={invoice.address} />
           </p>
-          <p className="warning">{t.order.onlyNetwork(network)}</p>
+          <p className="warning">{t.order.onlyNetwork(network, token)}</p>
+          {tron && Number(invoice.remaining) < 10 && <p className="warning">{t.order.tronTopUp}</p>}
           <p className="muted">
             {t.order.supportBefore}{' '}
             <a href={DISCORD_INVITE} target="_blank" rel="noreferrer">
@@ -333,6 +340,7 @@ function CryptoPayment({
               <span className="service-meta">
                 {bracket && <>{bracket} · </>}
                 {m.token}
+                {m.id === 'trc20_usdt' && <> · {t.order.higherFee}</>}
               </span>
             </button>
           );
@@ -342,14 +350,18 @@ function CryptoPayment({
       {invoice && !expired && (
         <div className="invoice">
           <p>
-            {t.order.send} <strong className="amount">{invoice.amount} USDT</strong>{' '}
+            {t.order.send}{' '}
+            <strong className="amount">
+              {invoice.amount} {token}
+            </strong>{' '}
             <CopyButton text={invoice.amount} />
           </p>
           <p>
             {t.order.to} <code className="key">{invoice.address}</code>{' '}
             <CopyButton text={invoice.address} />
           </p>
-          <p className="warning">{t.order.onlyNetwork(network)}</p>
+          <p className="warning">{t.order.onlyNetwork(network, token)}</p>
+          {tron && <p className="warning">{t.order.tronNote}</p>}
           {left !== null && <p>{t.order.validFor(mmss(left))}</p>}
           <p className="muted">{t.order.feesNote}</p>
           <p className="muted">{t.order.waiting}</p>

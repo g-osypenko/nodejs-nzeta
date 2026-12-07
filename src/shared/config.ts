@@ -75,6 +75,10 @@ const EnvSchema = z
       .string()
       .regex(/^T[1-9A-HJ-NP-Za-km-z]{33}$/, 'TRON address T… expected')
       .optional(),
+    PAYGATE_WALLET_SOL: z
+      .string()
+      .regex(/^[1-9A-HJ-NP-Za-km-z]{32,44}$/, 'Solana address (base58, 32–44 chars) expected')
+      .optional(),
     PAYGATE_WALLET_TON: z.string().min(48).max(67).optional(),
     // Card payments: the hosted payment page opens on this host (our own domain, proxied to the
     // endpoint). Without it card payments are off.
@@ -99,9 +103,12 @@ const EnvSchema = z
       (env.PAYGATE_API_DOMAIN !== undefined &&
         env.PAYGATE_CALLBACK_URL !== undefined &&
         env.PAYGATE_CALLBACK_SECRET !== undefined &&
-        [env.PAYGATE_WALLET_EVM, env.PAYGATE_WALLET_TRON, env.PAYGATE_WALLET_TON].some(
-          (w) => w !== undefined,
-        )),
+        [
+          env.PAYGATE_WALLET_EVM,
+          env.PAYGATE_WALLET_TRON,
+          env.PAYGATE_WALLET_SOL,
+          env.PAYGATE_WALLET_TON,
+        ].some((w) => w !== undefined)),
     {
       message:
         'PAYMENTS_PROVIDER=paygate needs PAYGATE_API_DOMAIN, PAYGATE_CALLBACK_URL, PAYGATE_CALLBACK_SECRET and at least one PAYGATE_WALLET_*',
@@ -169,7 +176,7 @@ export interface AppConfig {
       apiDomain: string;
       callbackUrl: string;
       callbackSecret: string;
-      wallets: { evm?: string; tron?: string; ton?: string };
+      wallets: { evm?: string; tron?: string; sol?: string; ton?: string };
       /** Hosted card page host; absent = no card payments. */
       checkoutDomain?: string;
     } | null;
@@ -220,6 +227,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
               wallets: {
                 ...(e.PAYGATE_WALLET_EVM === undefined ? {} : { evm: e.PAYGATE_WALLET_EVM }),
                 ...(e.PAYGATE_WALLET_TRON === undefined ? {} : { tron: e.PAYGATE_WALLET_TRON }),
+                ...(e.PAYGATE_WALLET_SOL === undefined ? {} : { sol: e.PAYGATE_WALLET_SOL }),
                 ...(e.PAYGATE_WALLET_TON === undefined ? {} : { ton: e.PAYGATE_WALLET_TON }),
               },
               ...(e.PAYGATE_CHECKOUT_DOMAIN === undefined

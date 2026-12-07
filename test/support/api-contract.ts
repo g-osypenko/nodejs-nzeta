@@ -542,7 +542,11 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(methods.map((m) => m['id'])).toEqual([
           'trc20_usdt',
           'bep20_usdt',
+          'bep20_usdc',
           'polygon_usdt',
+          'polygon_usdc',
+          'sol_usdt',
+          'sol_usdc',
           'ton_usdt',
         ]);
         expect(methods[0]).toEqual({ id: 'trc20_usdt', network: 'TRC20', token: 'USDT' });

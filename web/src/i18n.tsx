@@ -214,29 +214,40 @@ const uk = {
     cardPartial: (received: string, amount: string): string =>
       `Від провайдера надійшло ${received} з $${amount}: цього замало, щоб видати ключ.`,
     orCrypto: 'або криптою',
-    pendingNote: 'Оберіть мережу USDT: покажемо адресу й точну суму. Ключ з’явиться тут сам.',
-    payWith: 'Оплатити USDT у мережі',
+    pendingNote:
+      'Оберіть мережу й монету (USDT або USDC): покажемо адресу й точну суму. Ключ з’явиться тут сам.',
+    payWith: 'Мережа й монета',
     paymentsOff:
       'Оплата тимчасово недоступна. Замовлення збережено: поверніться сюди трохи згодом.',
     networkNames: {
       trc20_usdt: 'TRON (TRC-20)',
       bep20_usdt: 'BNB Chain (BEP-20)',
+      bep20_usdc: 'BNB Chain (BEP-20)',
       polygon_usdt: 'Polygon',
+      polygon_usdc: 'Polygon',
+      sol_usdt: 'Solana',
+      sol_usdc: 'Solana',
       ton_usdt: 'TON',
     } as Record<string, string>,
+    higherFee: 'вища комісія',
+    tronNote:
+      'У TRON комісія мережі вища, ніж в інших (вона вже в сумі), а менше 10 USDT за раз провайдер не пересилає. Надішліть усю суму одним переказом.',
+    tronTopUp:
+      'У TRON менше 10 USDT за раз провайдер не пересилає. Якщо доплата менша, напишіть у підтримку з номером замовлення — допоможемо.',
     send: 'Надішліть рівно',
     to: 'на адресу',
     copy: 'Копіювати',
     copied: 'Скопійовано',
-    onlyNetwork: (network: string): string =>
-      `Лише в мережі ${network}. Переказ з іншої мережі не дійде, навіть якщо адреса підходить.`,
+    onlyNetwork: (network: string, token: string): string =>
+      `Лише ${token} у мережі ${network}. Інша монета чи інша мережа не дійдуть, навіть якщо адреса підходить.`,
     feesNote:
       'У суму вже входять комісії платіжного провайдера й мережі. Якщо біржа знімає комісію за виведення з суми, надішліть стільки, щоб дійшло не менше вказаного; недостачу можна доплатити на ту саму адресу.',
     waiting: 'Чекаємо на переказ… сторінка оновлюється сама.',
     validFor: (time: string): string => `Сума й адреса дійсні ще ${time}.`,
     expired:
-      'Час на оплату минув. Якщо ви вже надіслали USDT, нічого не робіть: платіж зарахується, щойно мережа його підтвердить. Якщо ні, оберіть мережу ще раз, і ми покажемо актуальну суму.',
-    partial: (received: string, amount: string): string => `Отримано ${received} з ${amount} USDT.`,
+      'Час на оплату минув. Якщо ви вже надіслали гроші, нічого не робіть: платіж зарахується, щойно мережа його підтвердить. Якщо ні, оберіть мережу ще раз, і ми покажемо актуальну суму.',
+    partial: (received: string, amount: string, token: string): string =>
+      `Отримано ${received} з ${amount} ${token}.`,
     sendRest: 'Надішліть ще',
     sameAddress: 'на ту саму адресу',
     supportBefore: 'Якщо ви надіслали повну суму, а бачите це повідомлення, напишіть',
@@ -494,29 +505,38 @@ const en: Messages = {
       `The provider sent ${received} of $${amount}: not enough to issue the key.`,
     orCrypto: 'or pay with crypto',
     pendingNote:
-      'Choose a USDT network: we will show the address and the exact amount. Your key will appear here.',
-    payWith: 'Pay USDT on',
+      'Choose a network and a coin (USDT or USDC): we will show the address and the exact amount. Your key will appear here.',
+    payWith: 'Network and coin',
     paymentsOff:
       'Payments are temporarily unavailable. Your order is saved: come back a bit later.',
     networkNames: {
       trc20_usdt: 'TRON (TRC-20)',
       bep20_usdt: 'BNB Chain (BEP-20)',
+      bep20_usdc: 'BNB Chain (BEP-20)',
       polygon_usdt: 'Polygon',
+      polygon_usdc: 'Polygon',
+      sol_usdt: 'Solana',
+      sol_usdc: 'Solana',
       ton_usdt: 'TON',
     },
+    higherFee: 'higher fee',
+    tronNote:
+      'On TRON the network fee is higher than elsewhere (it is already in the amount), and the provider does not forward less than 10 USDT at a time. Send the whole amount in one transfer.',
+    tronTopUp:
+      'On TRON the provider does not forward less than 10 USDT at a time. If the top-up is smaller, write to support with your order number and we will help.',
     send: 'Send exactly',
     to: 'to the address',
     copy: 'Copy',
     copied: 'Copied',
-    onlyNetwork: (network) =>
-      `On ${network} only. A transfer from another network will not arrive, even if the address looks valid.`,
+    onlyNetwork: (network, token) =>
+      `${token} on ${network} only. Another coin or network will not arrive, even if the address looks valid.`,
     feesNote:
       'The amount already includes the payment provider and network fees. If your exchange takes its withdrawal fee out of the amount, send enough for at least this much to arrive; you can top up a shortfall to the same address.',
     waiting: 'Waiting for the transfer… this page refreshes by itself.',
     validFor: (time) => `The amount and address are valid for ${time} more.`,
     expired:
-      'Time to pay is over. If you have already sent USDT, do nothing: the payment will be credited as soon as the network confirms it. If not, choose the network again and we will show the current amount.',
-    partial: (received, amount) => `Received ${received} of ${amount} USDT.`,
+      'Time to pay is over. If you have already sent the money, do nothing: the payment will be credited as soon as the network confirms it. If not, choose the network again and we will show the current amount.',
+    partial: (received, amount, token) => `Received ${received} of ${amount} ${token}.`,
     sendRest: 'Send another',
     sameAddress: 'to the same address',
     supportBefore: 'If you sent the full amount and still see this message, contact',
