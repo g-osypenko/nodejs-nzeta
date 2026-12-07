@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, describeError, type CryptoInvoice, type CryptoMethod } from '../api';
 import { useI18n } from '../i18n';
+import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
 const POLL_MS = 10_000;
@@ -22,23 +23,81 @@ function CopyButton({ text }: { text: string }): ReactElement {
   );
 }
 
-/** Network choice → address and exact amount; the order page polls until the key arrives. */
-function CryptoPayment({ orderId }: { orderId: string }): ReactElement {
+/**
+ * Seconds left, ticking locally between polls. The server's `secondsLeft` resets it on every poll,
+ * so a wrong clock on the buyer's device does not matter.
+ */
+function useCountdown(secondsLeft: number | null): number | null {
+  const [left, setLeft] = useState(secondsLeft);
+  useEffect(() => {
+    setLeft(secondsLeft);
+    if (secondsLeft === null || secondsLeft <= 0) return undefined;
+    const deadline = Date.now() + secondsLeft * 1000;
+    const timer = setInterval(() => {
+      setLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    }, 1000);
+    return (): void => clearInterval(timer);
+  }, [secondsLeft]);
+  return left;
+}
+
+const mmss = (seconds: number): string =>
+  `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+
+function DevPay({
+  invoice,
+  amount,
+}: {
+  invoice: CryptoInvoice;
+  amount: string;
+}): ReactElement | null {
+  const { t } = useI18n();
+  if (!invoice.address.startsWith('FAKE-')) return null;
+  return (
+    <p className="muted">
+      {t.order.devPay}{' '}
+      <code>
+        npm run dev:pay-crypto -- {invoice.id} {invoice.method} {amount}
+      </code>
+    </p>
+  );
+}
+
+/**
+ * Network choice → address and exact amount for 30 minutes; a short payment → the rest to the same
+ * address. The state comes from the server (`current`, refreshed by polling the order).
+ */
+function CryptoPayment({
+  orderId,
+  current,
+  onChanged,
+}: {
+  orderId: string;
+  current: CryptoInvoice | null;
+  onChanged: () => void;
+}): ReactElement {
   const { t } = useI18n();
   const [methods, setMethods] = useState<CryptoMethod[] | null>(null);
-  const [invoice, setInvoice] = useState<CryptoInvoice | null>(null);
+  // The answer of POST until the next poll brings the same invoice from GET /orders/:id.
+  const [chosen, setChosen] = useState<CryptoInvoice | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
 
   useEffect(() => {
     api.cryptoMethods().then(setMethods).catch(setFailure);
   }, []);
+  useEffect(() => setChosen(null), [current]);
+
+  const invoice = chosen ?? current;
+  const left = useCountdown(invoice?.status === 'AWAITING' ? invoice.secondsLeft : null);
+  const expired = invoice?.status === 'EXPIRED' || (invoice?.status === 'AWAITING' && left === 0);
 
   const choose = async (method: string): Promise<void> => {
     setBusy(method);
     setFailure(null);
     try {
-      setInvoice(await api.cryptoInvoice(orderId, method));
+      setChosen(await api.cryptoInvoice(orderId, method));
+      onChanged();
     } catch (e) {
       setFailure(e);
     } finally {
@@ -46,19 +105,50 @@ function CryptoPayment({ orderId }: { orderId: string }): ReactElement {
     }
   };
 
+  if (methods?.length === 0 && !invoice) return <p className="muted">{t.order.paymentsOff}</p>;
   const network = invoice ? (t.order.networkNames[invoice.method] ?? invoice.method) : '';
-  if (methods?.length === 0) return <p className="muted">{t.order.paymentsOff}</p>;
+
+  if (invoice?.status === 'PARTIAL') {
+    return (
+      <div className="crypto-pay">
+        <div className="invoice">
+          <p>{t.order.partial(invoice.received, invoice.amount)}</p>
+          <p>
+            {t.order.sendRest} <strong className="amount">{invoice.remaining} USDT</strong>{' '}
+            <CopyButton text={invoice.remaining} /> {t.order.sameAddress}
+          </p>
+          <p>
+            <code className="key">{invoice.address}</code> <CopyButton text={invoice.address} />
+          </p>
+          <p className="warning">{t.order.onlyNetwork(network)}</p>
+          <p className="muted">
+            {t.order.supportBefore}{' '}
+            <a href={DISCORD_INVITE} target="_blank" rel="noreferrer">
+              {t.order.supportLink}
+            </a>{' '}
+            {t.order.supportAfter(orderId)}
+          </p>
+          <DevPay invoice={invoice} amount={invoice.remaining} />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="crypto-pay">
-      <p className="muted">{t.order.pendingNote}</p>
+      {expired ? (
+        <p className="warning">{t.order.expired}</p>
+      ) : (
+        <p className="muted">{t.order.pendingNote}</p>
+      )}
       <p>{t.order.payWith}</p>
       <div className="period-toggle" role="group" aria-label={t.order.payWith}>
         {methods?.map((m) => (
           <button
             key={m.id}
             type="button"
-            aria-pressed={invoice?.method === m.id}
-            className={invoice?.method === m.id ? 'active' : ''}
+            aria-pressed={!expired && invoice?.method === m.id}
+            className={!expired && invoice?.method === m.id ? 'active' : ''}
             disabled={busy !== null}
             onClick={() => void choose(m.id)}
           >
@@ -67,7 +157,7 @@ function CryptoPayment({ orderId }: { orderId: string }): ReactElement {
         ))}
       </div>
       {failure !== null && <p className="error">{describeError(failure, t.errors)}</p>}
-      {invoice && (
+      {invoice && !expired && (
         <div className="invoice">
           <p>
             {t.order.send} <strong className="amount">{invoice.amount} USDT</strong>{' '}
@@ -78,16 +168,10 @@ function CryptoPayment({ orderId }: { orderId: string }): ReactElement {
             <CopyButton text={invoice.address} />
           </p>
           <p className="warning">{t.order.onlyNetwork(network)}</p>
+          {left !== null && <p>{t.order.validFor(mmss(left))}</p>}
           <p className="muted">{t.order.feesNote}</p>
           <p className="muted">{t.order.waiting}</p>
-          {invoice.address.startsWith('FAKE-') && (
-            <p className="muted">
-              {t.order.devPay}{' '}
-              <code>
-                npm run dev:pay-crypto -- {invoice.id} {invoice.method} {invoice.amount}
-              </code>
-            </p>
-          )}
+          <DevPay invoice={invoice} amount={invoice.amount} />
         </div>
       )}
     </div>
@@ -125,7 +209,7 @@ export function OrderPage(): ReactElement {
               <p>
                 <span className="badge unactivated">{t.order.pending}</span>
               </p>
-              <CryptoPayment orderId={order.id} />
+              <CryptoPayment orderId={order.id} current={order.crypto ?? null} onChanged={reload} />
               <button type="button" className="button secondary" onClick={reload}>
                 {t.order.refresh}
               </button>

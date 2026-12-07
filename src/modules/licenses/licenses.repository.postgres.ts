@@ -1,4 +1,4 @@
-import type { TransactionSql } from 'postgres';
+import type { Fragment, TransactionSql } from 'postgres';
 import type { Db } from '../../shared/db/client.js';
 import { withRetry } from '../../shared/db/retry.js';
 import type {
@@ -11,6 +11,8 @@ import type {
 import { AppError, notFound } from '../../shared/errors.js';
 import { normalizeDecimal } from '../../shared/money.js';
 import type {
+  CryptoInvoiceView,
+  ExtraPayment,
   LicensesRepository,
   LicenseWithOwner,
   OrderWithLicense,
@@ -26,6 +28,10 @@ type PayableOrder = OrderRow & { durationDays: number | null; tier: LicenseTier 
 const invoiceOut = (row: CryptoInvoiceRow): CryptoInvoiceRow => ({
   ...row,
   amountDue: normalizeDecimal(row.amountDue),
+});
+const viewOut = (row: CryptoInvoiceView): CryptoInvoiceView => ({
+  ...invoiceOut(row),
+  received: normalizeDecimal(row.received),
 });
 
 export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
@@ -72,6 +78,22 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       generateKey,
     );
     return license.key;
+  }
+
+  /** Invoices matching `where` with the sum of their receipts, newest first (one query). */
+  async function selectViews(
+    db: Db | TransactionSql,
+    where: Fragment,
+  ): Promise<CryptoInvoiceView[]> {
+    const rows = await db<CryptoInvoiceView[]>`
+      SELECT i.*, coalesce(r.received, 0)::text AS received
+      FROM crypto_invoices i
+      LEFT JOIN LATERAL (
+        SELECT sum(value_coin) AS received FROM crypto_receipts WHERE invoice_id = i.id
+      ) r ON true
+      WHERE ${where}
+      ORDER BY i.created_at DESC, i.id`;
+    return rows.map(viewOut);
   }
 
   const repository: LicensesRepository = {
@@ -144,10 +166,8 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       );
     },
 
-    async findCryptoInvoice(orderId, method) {
-      const [row] = await sql<CryptoInvoiceRow[]>`
-        SELECT * FROM crypto_invoices WHERE order_id = ${orderId} AND method = ${method}`;
-      return row ? invoiceOut(row) : null;
+    async listCryptoInvoices(orderId) {
+      return selectViews(sql, sql`i.order_id = ${orderId}`);
     },
 
     async findCryptoInvoiceById(id) {
@@ -161,17 +181,37 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         const [order] = await tx`SELECT 1 FROM orders WHERE id = ${invoice.orderId} FOR KEY SHARE`;
         if (!order) throw notFound('Order');
         const [inserted] = await tx<CryptoInvoiceRow[]>`
-          INSERT INTO crypto_invoices (id, order_id, method, amount_due, address_in, ipn_token)
+          INSERT INTO crypto_invoices
+            (id, order_id, method, amount_due, address_in, ipn_token, expires_at)
           VALUES (${invoice.id}, ${invoice.orderId}, ${invoice.method}, ${invoice.amountDue},
-                  ${invoice.addressIn}, ${invoice.ipnToken})
+                  ${invoice.addressIn}, ${invoice.ipnToken}, ${invoice.expiresAt})
           ON CONFLICT (order_id, method) DO NOTHING
           RETURNING *`;
-        if (inserted) return invoiceOut(inserted);
-        const [existing] = await tx<CryptoInvoiceRow[]>`
-          SELECT * FROM crypto_invoices
-          WHERE order_id = ${invoice.orderId} AND method = ${invoice.method}`;
+        if (inserted) return { ...invoiceOut(inserted), received: '0' };
+        const [existing] = await selectViews(
+          tx,
+          sql`i.order_id = ${invoice.orderId} AND i.method = ${invoice.method}`,
+        );
         if (!existing) throw new Error('crypto invoice vanished after conflict');
-        return invoiceOut(existing);
+        return existing;
+      });
+    },
+
+    async renewCryptoInvoice({ id, amountDue, expiresAt }) {
+      return sql.begin(async (tx) => {
+        // Same lock as recordCryptoReceipt: a receipt and a renewal of one order never interleave.
+        const [order] = await tx`
+          SELECT o.id FROM crypto_invoices i JOIN orders o ON o.id = i.order_id
+          WHERE i.id = ${id}
+          FOR UPDATE OF o`;
+        if (!order) throw notFound('Invoice');
+        await tx`
+          UPDATE crypto_invoices SET amount_due = ${amountDue}, expires_at = ${expiresAt}
+          WHERE id = ${id}
+            AND NOT EXISTS (SELECT 1 FROM crypto_receipts WHERE invoice_id = ${id})`;
+        const [view] = await selectViews(tx, sql`i.id = ${id}`);
+        if (!view) throw notFound('Invoice');
+        return view;
       });
     },
 
@@ -213,9 +253,41 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
           await tx`
             INSERT INTO payment_events (event_id, order_id, result)
             VALUES (${`crypto:${invoiceId}:${txid}`}, ${order.id}, 'SUCCEEDED')`;
+          await tx`UPDATE crypto_invoices SET paid_at = now() WHERE id = ${invoiceId}`;
           return { kind: 'PAID' as const, licenseKey: await payOrder(tx, order, generateKey) };
         }),
       );
+    },
+
+    async listExtraPayments({ minExtra, limit, offset }) {
+      // Aggregates over no receipts give one NULL row: `ON r.received IS NOT NULL` drops it.
+      const rows = await sql<ExtraPayment[]>`
+        SELECT i.id AS invoice_id, i.order_id, o.status AS order_status, u.email AS owner_email,
+               i.method, i.address_in, i.amount_due::text AS amount_due,
+               r.received::text AS received,
+               (r.received - CASE WHEN i.paid_at IS NULL THEN 0 ELSE i.amount_due END)::text
+                 AS extra,
+               i.paid_at IS NOT NULL AS paid_order, r.txids, r.last_received_at
+        FROM crypto_invoices i
+        JOIN orders o ON o.id = i.order_id
+        JOIN users u ON u.id = o.user_id
+        JOIN LATERAL (
+          SELECT sum(value_coin) AS received,
+                 jsonb_agg(txid ORDER BY received_at, txid) AS txids,
+                 max(received_at) AS last_received_at
+          FROM crypto_receipts WHERE invoice_id = i.id
+        ) r ON r.received IS NOT NULL
+        WHERE o.status <> 'PENDING'
+          AND r.received - CASE WHEN i.paid_at IS NULL THEN 0 ELSE i.amount_due END
+              >= ${minExtra}::numeric
+        ORDER BY r.last_received_at DESC, i.id
+        LIMIT ${limit} OFFSET ${offset}`;
+      return rows.map((row) => ({
+        ...row,
+        amountDue: normalizeDecimal(row.amountDue),
+        received: normalizeDecimal(row.received),
+        extra: normalizeDecimal(row.extra),
+      }));
     },
 
     async listUserLicenses(userId) {

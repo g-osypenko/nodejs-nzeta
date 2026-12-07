@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify';
 import {
+  AdminExtraPaymentsQuery,
   AdminListQuery,
   AdminUsersQuery,
   CryptoInvoiceBody,
@@ -9,7 +10,9 @@ import {
   IssueLicenseBody,
   toAdminUserDto,
   toCryptoInvoiceDto,
+  toExtraPaymentDto,
   toLicenseDto,
+  toOrderDetailsDto,
   toOrderDto,
   toPlanDto,
   WebhookBody,
@@ -30,7 +33,7 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
 
     app.get('/orders/:id', async (request) => {
       const { id } = IdParams.parse(request.params);
-      return toOrderDto(await licenses.getOrder(id));
+      return toOrderDetailsDto(await licenses.getOrder(id));
     });
 
     app.get('/payments/crypto-methods', async () =>
@@ -81,6 +84,12 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
       const views = await licenses.adminList(AdminListQuery.parse(request.query));
       return views.map((l) => ({ ...toLicenseDto(l), ownerEmail: l.ownerEmail }));
     });
+
+    app.get('/admin/payments/extra', async (request) =>
+      (await licenses.adminExtraPayments(AdminExtraPaymentsQuery.parse(request.query))).map(
+        toExtraPaymentDto,
+      ),
+    );
 
     app.get('/admin/users', async (request) =>
       (await licenses.adminUsers(AdminUsersQuery.parse(request.query))).map(toAdminUserDto),

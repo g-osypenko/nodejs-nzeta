@@ -231,4 +231,112 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
     );
     expect(await repo.findOrder(randomUUID())).toBeNull();
   });
+
+  describe('crypto invoices (migrations 004–005)', () => {
+    const newInvoice = async (
+      orderId: string,
+      method = 'trc20_usdt',
+      amountDue = '11.13',
+    ): ReturnType<LicensesRepository['createCryptoInvoice']> => {
+      const id = randomUUID();
+      return repo.createCryptoInvoice({
+        id,
+        orderId,
+        method,
+        amountDue,
+        addressIn: `ADDR-${id}`,
+        ipnToken: `ipn-${id}`,
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+      });
+    };
+    const receive = (
+      invoiceId: string,
+      txid: string,
+      valueCoin: string,
+    ): ReturnType<LicensesRepository['recordCryptoReceipt']> =>
+      repo.recordCryptoReceipt({
+        invoiceId,
+        txid,
+        valueCoin,
+        minPaidRatio: 0.98,
+        generateKey: generateLicenseKey,
+      });
+
+    it('create is idempotent by (order, network) and reports what each invoice received, in one query', async () => {
+      const { order } = await newOrder();
+      const first = await newInvoice(order.id);
+      expect(first).toMatchObject({ amountDue: '11.13', received: '0', paidAt: null });
+      expect(first.expiresAt).toBeInstanceOf(Date);
+      expect((await newInvoice(order.id)).id).toBe(first.id);
+      await newInvoice(order.id, 'ton_usdt');
+      expect(await receive(first.id, 'tx-1', '4.5')).toMatchObject({ kind: 'PARTIAL' });
+
+      const ctx = createContext();
+      const views = await runWithContext(ctx, () => repo.listCryptoInvoices(order.id));
+      expect(ctx.dbQueries).toBe(1);
+      expect(views.map((v) => [v.method, v.received])).toEqual(
+        expect.arrayContaining([
+          ['trc20_usdt', '4.5'],
+          ['ton_usdt', '0'],
+        ]),
+      );
+    });
+
+    it('renewal changes amount and expiry only while nothing was received', async () => {
+      const { order } = await newOrder();
+      const invoice = await newInvoice(order.id);
+      const later = new Date(Date.now() + 60 * 60_000);
+      const renewed = await repo.renewCryptoInvoice({
+        id: invoice.id,
+        amountDue: '11.170000',
+        expiresAt: later,
+      });
+      expect(renewed).toMatchObject({
+        id: invoice.id,
+        addressIn: invoice.addressIn,
+        amountDue: '11.17',
+      });
+      expect(renewed.expiresAt?.getTime()).toBe(later.getTime());
+
+      await receive(invoice.id, 'tx-1', '1');
+      const kept = await repo.renewCryptoInvoice({
+        id: invoice.id,
+        amountDue: '20',
+        expiresAt: new Date(),
+      });
+      expect(kept).toMatchObject({ amountDue: '11.17', received: '1' });
+      expect(
+        await codeOf(
+          repo.renewCryptoInvoice({ id: randomUUID(), amountDue: '1', expiresAt: later }),
+        ),
+      ).toBe('NOT_FOUND');
+    });
+
+    it('the paying invoice is marked; extra money is listed for a refund in one query', async () => {
+      const { order } = await newOrder();
+      const tron = await newInvoice(order.id, 'trc20_usdt');
+      const ton = await newInvoice(order.id, 'ton_usdt');
+      expect(await receive(tron.id, 'tx-a', '15')).toMatchObject({ kind: 'PAID' });
+      expect(await receive(ton.id, 'tx-b', '11.13')).toMatchObject({ kind: 'LATE' });
+      const views = await repo.listCryptoInvoices(order.id);
+      expect(views.find((v) => v.id === tron.id)?.paidAt).toBeInstanceOf(Date);
+      expect(views.find((v) => v.id === ton.id)?.paidAt).toBeNull();
+
+      const ctx = createContext();
+      const extra = await runWithContext(ctx, () =>
+        repo.listExtraPayments({ minExtra: '1', limit: 100, offset: 0 }),
+      );
+      expect(ctx.dbQueries).toBe(1);
+      const mine = extra.filter((e) => e.orderId === order.id);
+      expect(mine.map((e) => [e.method, e.extra, e.paidOrder, e.txids, e.ownerEmail])).toEqual(
+        expect.arrayContaining([
+          ['trc20_usdt', '3.87', true, ['tx-a'], user.email],
+          ['ton_usdt', '11.13', false, ['tx-b'], user.email],
+        ]),
+      );
+      expect(mine).toHaveLength(2);
+      const big = await repo.listExtraPayments({ minExtra: '5', limit: 100, offset: 0 });
+      expect(big.filter((e) => e.orderId === order.id).map((e) => e.method)).toEqual(['ton_usdt']);
+    });
+  });
 });

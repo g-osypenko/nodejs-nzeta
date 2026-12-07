@@ -76,6 +76,48 @@ export interface NewCryptoInvoice {
   amountDue: string;
   addressIn: string;
   ipnToken: string;
+  expiresAt: Date;
+}
+
+/** Invoice with the sum of its receipts (decimal string), produced by one query. */
+export interface CryptoInvoiceView extends CryptoInvoiceRow {
+  received: string;
+}
+
+export interface CryptoInvoiceRenewal {
+  id: string;
+  /** Fresh quote: price grossed up + the current network fee. */
+  amountDue: string;
+  expiresAt: Date;
+}
+
+export interface ExtraPaymentFilter {
+  /** Only invoices with at least this much to refund (decimal string). */
+  minExtra: string;
+  limit: number;
+  offset: number;
+}
+
+/**
+ * Money to refund by hand, per invoice: everything received on an invoice of a closed order that
+ * did not pay it (paid twice, another network), or the overpayment on the invoice that did.
+ */
+export interface ExtraPayment {
+  invoiceId: string;
+  orderId: string;
+  orderStatus: string;
+  ownerEmail: string;
+  method: string;
+  addressIn: string;
+  amountDue: string;
+  received: string;
+  /** What to refund: received − amountDue on the paying invoice, all of it on any other. */
+  extra: string;
+  /** This invoice paid the order (the extra is an overpayment). */
+  paidOrder: boolean;
+  /** Incoming transactions, oldest first: look up the sender in a block explorer. */
+  txids: string[];
+  lastReceivedAt: Date;
 }
 
 export interface CryptoReceiptInput {
@@ -109,16 +151,26 @@ export interface LicensesRepository {
    */
   applyPayment(input: PaymentInput): Promise<PaymentOutcome>;
   listUserLicenses(userId: string): Promise<LicenseRow[]>;
-  findCryptoInvoice(orderId: string, method: string): Promise<CryptoInvoiceRow | null>;
+  /** Invoices of an order with what each received, newest first; one query. */
+  listCryptoInvoices(orderId: string): Promise<CryptoInvoiceView[]>;
   findCryptoInvoiceById(id: string): Promise<CryptoInvoiceRow | null>;
   /** Idempotent by (orderId, method): a concurrent duplicate returns the invoice that won. */
-  createCryptoInvoice(invoice: NewCryptoInvoice): Promise<CryptoInvoiceRow>;
+  createCryptoInvoice(invoice: NewCryptoInvoice): Promise<CryptoInvoiceView>;
+  /**
+   * New amount and expiry for the same address, only while nothing was received; otherwise (money
+   * arrived meanwhile) the invoice is returned unchanged.
+   * @throws AppError NOT_FOUND
+   */
+  renewCryptoInvoice(renewal: CryptoInvoiceRenewal): Promise<CryptoInvoiceView>;
   /**
    * Atomic: credits the transaction once, adds up the receipts of the invoice and, when they cover
-   * the amount due, closes the order and issues exactly one license (as applyPayment does).
+   * the amount due, closes the order, marks the invoice as the paying one (paid_at) and issues
+   * exactly one license (as applyPayment does). An expired invoice is still credited.
    * @throws AppError NOT_FOUND (unknown invoice)
    */
   recordCryptoReceipt(input: CryptoReceiptInput): Promise<CryptoReceiptOutcome>;
+  /** Money to refund by hand, newest receipt first; one query. */
+  listExtraPayments(filter: ExtraPaymentFilter): Promise<ExtraPayment[]>;
   /** One query regardless of page size (no N+1, spec.md §4.8). */
   listLicenses(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
   /** Admin user search, newest first; one query with the license count (no N+1). */

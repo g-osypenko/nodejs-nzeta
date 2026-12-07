@@ -125,6 +125,20 @@ describe('PayGate provider', () => {
     );
   });
 
+  it('networkFeeCents (renewal): only the fee estimate is asked, no new address', async () => {
+    const calls: FetchCall[] = [];
+    const p = provider(
+      {},
+      { '/crypto/ton/usdt/fees.php': { estimated_cost_currency: { USD: '0.05' } } },
+      calls,
+    );
+    expect(await p.networkFeeCents('ton_usdt')).toBe(5);
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(['/crypto/ton/usdt/fees.php']);
+    await expect(provider({}, {}).networkFeeCents('ton_usdt')).rejects.toMatchObject({
+      code: 'PAYMENTS_UNAVAILABLE',
+    });
+  });
+
   it('createDeposit: an error answer or no address → PAYMENTS_UNAVAILABLE', async () => {
     const down = provider({}, {});
     await expect(down.createDeposit(INVOICE, 'trc20_usdt')).rejects.toMatchObject({
