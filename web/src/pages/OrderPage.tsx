@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router';
 import { api, describeError, type CryptoInvoice, type CryptoMethod } from '../api';
 import { useI18n } from '../i18n';
+import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
 const POLL_MS = 10_000;
@@ -120,7 +121,13 @@ function CryptoPayment({
             <code className="key">{invoice.address}</code> <CopyButton text={invoice.address} />
           </p>
           <p className="warning">{t.order.onlyNetwork(network)}</p>
-          <p className="muted">{t.order.support(orderId)}</p>
+          <p className="muted">
+            {t.order.supportBefore}{' '}
+            <a href={DISCORD_INVITE} target="_blank" rel="noreferrer">
+              {t.order.supportLink}
+            </a>{' '}
+            {t.order.supportAfter(orderId)}
+          </p>
           <DevPay invoice={invoice} amount={invoice.remaining} />
         </div>
       </div>

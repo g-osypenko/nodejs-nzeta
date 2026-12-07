@@ -130,8 +130,9 @@ const uk = {
     partial: (received: string, amount: string): string => `Отримано ${received} з ${amount} USDT.`,
     sendRest: 'Надішліть ще',
     sameAddress: 'на ту саму адресу',
-    support: (orderId: string): string =>
-      `Якщо ви надіслали повну суму, а бачите це повідомлення, напишіть у підтримку й вкажіть номер замовлення: ${orderId}.`,
+    supportBefore: 'Якщо ви надіслали повну суму, а бачите це повідомлення, напишіть',
+    supportLink: 'у підтримку в Discord',
+    supportAfter: (orderId: string): string => `і вкажіть номер замовлення: ${orderId}.`,
     devPay: 'Локально (фейковий провайдер) оплату імітує команда:',
     refresh: 'Оновити стан',
     paid: 'оплачено',
@@ -301,8 +302,9 @@ const en: Messages = {
     partial: (received, amount) => `Received ${received} of ${amount} USDT.`,
     sendRest: 'Send another',
     sameAddress: 'to the same address',
-    support: (orderId) =>
-      `If you sent the full amount and still see this message, contact support with the order number: ${orderId}.`,
+    supportBefore: 'If you sent the full amount and still see this message, contact',
+    supportLink: 'support on Discord',
+    supportAfter: (orderId) => `with the order number: ${orderId}.`,
     devPay: 'Locally (fake provider) simulate the payment with:',
     refresh: 'Refresh',
     paid: 'paid',
