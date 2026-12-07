@@ -89,6 +89,10 @@ export interface CryptoInvoiceRow {
   expiresAt: Date | null;
   /** This invoice's receipts paid the order. */
   paidAt: Date | null;
+  /** Total marked as refunded by the admin (decimal string); `null` = nothing yet. */
+  refundedCoin: string | null;
+  refundedAt: Date | null;
+  refundNote: string | null;
 }
 
 export interface CryptoReceiptRow {

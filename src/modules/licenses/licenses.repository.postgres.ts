@@ -9,15 +9,19 @@ import type {
   PlanRow,
 } from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
-import { normalizeDecimal } from '../../shared/money.js';
-import type {
-  CryptoInvoiceView,
-  ExtraPayment,
-  LicensesRepository,
-  LicenseWithOwner,
-  OrderWithLicense,
-  PurchaseReceipt,
-  UserWithLicenseCount,
+import { fromMicros, normalizeDecimal, toMicros } from '../../shared/money.js';
+import {
+  refundAmount,
+  type AdminInvoiceView,
+  type AdminOrderDetails,
+  type AdminOrderRow,
+  type CryptoInvoiceView,
+  type ExtraPayment,
+  type LicensesRepository,
+  type LicenseWithOwner,
+  type OrderWithLicense,
+  type PurchaseReceipt,
+  type UserWithLicenseCount,
 } from './licenses.repository.js';
 
 const MAX_KEY_ATTEMPTS = 5;
@@ -25,10 +29,18 @@ const MAX_KEY_ATTEMPTS = 5;
 /** An order locked for payment, with what its plan gives. */
 type PayableOrder = OrderRow & { durationDays: number | null; tier: LicenseTier };
 
+/** A receipt inside jsonb_agg: numbers as text, the time as an ISO string. */
+interface RawReceipt {
+  txid: string;
+  valueCoin: string;
+  receivedAt: string;
+}
+
 /** numeric(20,6) comes back as "11.130000"; both data sources answer "11.13". */
 const invoiceOut = (row: CryptoInvoiceRow): CryptoInvoiceRow => ({
   ...row,
   amountDue: normalizeDecimal(row.amountDue),
+  refundedCoin: row.refundedCoin === null ? null : normalizeDecimal(row.refundedCoin),
 });
 const viewOut = (row: CryptoInvoiceView): CryptoInvoiceView => ({
   ...invoiceOut(row),
@@ -95,6 +107,29 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       WHERE ${where}
       ORDER BY i.created_at DESC, i.id`;
     return rows.map(viewOut);
+  }
+
+  /** Admin order list read model: conditions are ANDed; one query. */
+  async function adminOrders(
+    where: Fragment[],
+    limit: number,
+    offset: number,
+  ): Promise<AdminOrderRow[]> {
+    const condition = where.reduce((all, part) => sql`${all} AND ${part}`);
+    const rows = await sql<AdminOrderRow[]>`
+      SELECT o.*, u.email AS owner_email, l.key AS license_key,
+             coalesce((
+               SELECT sum(r.value_coin)
+               FROM crypto_receipts r JOIN crypto_invoices i ON i.id = r.invoice_id
+               WHERE i.order_id = o.id
+             ), 0)::text AS crypto_received
+      FROM orders o
+      JOIN users u ON u.id = o.user_id
+      LEFT JOIN licenses l ON l.order_id = o.id
+      WHERE ${condition}
+      ORDER BY o.created_at DESC, o.id
+      LIMIT ${limit} OFFSET ${offset}`;
+    return rows.map((row) => ({ ...row, cryptoReceived: normalizeDecimal(row.cryptoReceived) }));
   }
 
   const repository: LicensesRepository = {
@@ -298,8 +333,9 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         SELECT i.id AS invoice_id, i.order_id, o.status AS order_status, u.email AS owner_email,
                i.method, i.address_in, i.amount_due::text AS amount_due,
                r.received::text AS received,
-               (r.received - CASE WHEN i.paid_at IS NULL THEN 0 ELSE i.amount_due END)::text
-                 AS extra,
+               (r.received - CASE WHEN i.paid_at IS NULL THEN 0 ELSE i.amount_due END
+                  - coalesce(i.refunded_coin, 0))::text AS extra,
+               coalesce(i.refunded_coin, 0)::text AS refunded,
                i.paid_at IS NOT NULL AS paid_order, r.txids, r.last_received_at
         FROM crypto_invoices i
         JOIN orders o ON o.id = i.order_id
@@ -312,7 +348,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         ) r ON r.received IS NOT NULL
         WHERE o.status <> 'PENDING'
           AND r.received - CASE WHEN i.paid_at IS NULL THEN 0 ELSE i.amount_due END
-              >= ${minExtra}::numeric
+              - coalesce(i.refunded_coin, 0) >= ${minExtra}::numeric
         ORDER BY r.last_received_at DESC, i.id
         LIMIT ${limit} OFFSET ${offset}`;
       return rows.map((row) => ({
@@ -320,7 +356,86 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         amountDue: normalizeDecimal(row.amountDue),
         received: normalizeDecimal(row.received),
         extra: normalizeDecimal(row.extra),
+        refunded: normalizeDecimal(row.refunded),
       }));
+    },
+
+    async listAdminOrders({ email, licenseKey, status, limit, offset }) {
+      const where = [
+        sql`true`,
+        ...(status === undefined ? [] : [sql`o.status = ${status}`]),
+        ...(email === undefined ? [] : [sql`strpos(u.email, ${email}) > 0`]),
+        ...(licenseKey === undefined ? [] : [sql`l.key = ${licenseKey}`]),
+      ];
+      return adminOrders(where, limit, offset);
+    },
+
+    async findAdminOrder(id) {
+      const [order] = await adminOrders([sql`o.id = ${id}`], 1, 0);
+      if (!order) return null;
+      const [license] = await sql<LicenseRow[]>`SELECT * FROM licenses WHERE order_id = ${id}`;
+      const invoices = await sql<(CryptoInvoiceView & { receipts: RawReceipt[] })[]>`
+        SELECT i.*, coalesce(sum(r.value_coin), 0)::text AS received,
+               coalesce(
+                 jsonb_agg(
+                   jsonb_build_object(
+                     'txid', r.txid, 'valueCoin', r.value_coin::text, 'receivedAt', r.received_at
+                   )
+                   ORDER BY r.received_at, r.txid
+                 ) FILTER (WHERE r.txid IS NOT NULL),
+                 '[]'::jsonb
+               ) AS receipts
+        FROM crypto_invoices i
+        LEFT JOIN crypto_receipts r ON r.invoice_id = i.id
+        WHERE i.order_id = ${id}
+        GROUP BY i.id
+        ORDER BY i.created_at DESC, i.id`;
+      const details: AdminOrderDetails = {
+        ...order,
+        license: license ?? null,
+        invoices: invoices.map((row): AdminInvoiceView => ({
+          ...viewOut(row),
+          receipts: row.receipts.map((r) => ({
+            txid: r.txid,
+            valueCoin: normalizeDecimal(r.valueCoin),
+            receivedAt: new Date(r.receivedAt),
+          })),
+        })),
+      };
+      return details;
+    },
+
+    async markRefunded({ invoiceId, amount, note }) {
+      return sql.begin(async (tx) => {
+        // The order row lock serializes this with recordCryptoReceipt on the same order.
+        const [locked] = await tx<{ orderStatus: string }[]>`
+          SELECT o.status AS order_status
+          FROM crypto_invoices i JOIN orders o ON o.id = i.order_id
+          WHERE i.id = ${invoiceId}
+          FOR UPDATE OF o`;
+        if (!locked) throw notFound('Invoice');
+        const [state] = await tx<
+          { due: string; paid: boolean; refunded: string; received: string }[]
+        >`
+          SELECT i.amount_due::text AS due, i.paid_at IS NOT NULL AS paid,
+                 coalesce(i.refunded_coin, 0)::text AS refunded,
+                 coalesce((SELECT sum(value_coin) FROM crypto_receipts WHERE invoice_id = i.id), 0)::text
+                   AS received
+          FROM crypto_invoices i WHERE i.id = ${invoiceId}`;
+        if (!state) throw notFound('Invoice');
+        const extra =
+          toMicros(state.received) -
+          (state.paid ? toMicros(state.due) : 0n) -
+          toMicros(state.refunded);
+        const marked = refundAmount(locked.orderStatus, extra, amount);
+        const total = toMicros(state.refunded) + marked;
+        await tx`
+          UPDATE crypto_invoices
+          SET refunded_coin = ${fromMicros(total)}, refunded_at = now(),
+              refund_note = coalesce(${note}, refund_note)
+          WHERE id = ${invoiceId}`;
+        return { invoiceId, refunded: fromMicros(total), remaining: fromMicros(extra - marked) };
+      });
     },
 
     async listUserLicenses(userId) {

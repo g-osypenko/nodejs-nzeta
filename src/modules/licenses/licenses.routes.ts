@@ -2,6 +2,11 @@ import type { FastifyPluginAsync } from 'fastify';
 import {
   AdminExtraPaymentsQuery,
   AdminListQuery,
+  AdminOrdersQuery,
+  InvoiceIdParams,
+  RefundBody,
+  toAdminOrderDetailsDto,
+  toAdminOrderDto,
   AdminUsersQuery,
   CryptoInvoiceBody,
   CreateOrderBody,
@@ -17,14 +22,21 @@ import {
   toPlanDto,
   WebhookBody,
 } from './licenses.schemas.js';
+import type { RateLimit } from '../../shared/rate-limit.js';
 import type { LicensesService } from './licenses.service.js';
+
+const TEN_MINUTES = 10 * 60_000;
+/** Orders per buyer: a real buyer places a few; each one is a row. */
+const ORDERS: RateLimit = { max: 20, windowMs: TEN_MINUTES, by: 'user' };
+/** Invoices and renewals per buyer: each one is a request to the payment provider. */
+const INVOICES: RateLimit = { max: 20, windowMs: TEN_MINUTES, by: 'user' };
 
 export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
   return async (app) => {
     // --- shop ---
     app.get('/plans', async () => (await licenses.listPlans()).map(toPlanDto));
 
-    app.post('/orders', async (request, reply) => {
+    app.post('/orders', { config: { rateLimit: ORDERS } }, async (request, reply) => {
       const key = IdempotencyKeyHeader.parse(request.headers['idempotency-key']);
       const { planId } = CreateOrderBody.parse(request.body);
       const { order, created } = await licenses.createOrder(planId, key);
@@ -43,7 +55,7 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
       }),
     );
 
-    app.post('/orders/:id/crypto', async (request, reply) => {
+    app.post('/orders/:id/crypto', { config: { rateLimit: INVOICES } }, async (request, reply) => {
       const { id } = IdParams.parse(request.params);
       const { method } = CryptoInvoiceBody.parse(request.body);
       const { invoice, created } = await licenses.createCryptoInvoice(id, method);
@@ -90,6 +102,21 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
         toExtraPaymentDto,
       ),
     );
+
+    app.post('/admin/payments/extra/:invoiceId/refund', async (request) => {
+      const { invoiceId } = InvoiceIdParams.parse(request.params);
+      return licenses.adminMarkRefunded({ invoiceId, ...RefundBody.parse(request.body ?? {}) });
+    });
+
+    app.get('/admin/orders', async (request) => {
+      const { key, ...filter } = AdminOrdersQuery.parse(request.query);
+      return (await licenses.adminOrders({ ...filter, licenseKey: key })).map(toAdminOrderDto);
+    });
+
+    app.get('/admin/orders/:id', async (request) => {
+      const { id } = IdParams.parse(request.params);
+      return toAdminOrderDetailsDto(await licenses.adminOrder(id));
+    });
 
     app.get('/admin/users', async (request) =>
       (await licenses.adminUsers(AdminUsersQuery.parse(request.query))).map(toAdminUserDto),

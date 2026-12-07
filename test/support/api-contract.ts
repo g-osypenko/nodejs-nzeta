@@ -5,7 +5,7 @@ import { TEST_ADMIN, TEST_WEBHOOK_SECRET, type TestApp } from './app.js';
 import { signFakeCallback } from '../../src/modules/licenses/licenses.payments.fake.js';
 
 type Json = Record<string, unknown>;
-type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE' | 'OPTIONS';
 
 const PAYLOAD = {
   sensitivity: 0.7,
@@ -25,14 +25,22 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
     let userId = '';
     const email = `contract-${randomUUID()}@test.local`;
 
+    // Every request comes from its own client address unless a test pins one: the scenarios stand
+    // for many different visitors, and the per-address limits have a test of their own.
+    let clients = 0;
+    const nextClient = (): string => {
+      clients += 1;
+      return `10.${(clients >> 16) & 255}.${(clients >> 8) & 255}.${clients & 255}`;
+    };
     const call = (
       method: Method,
       url: string,
-      opts: { token?: string; body?: unknown; headers?: Record<string, string> } = {},
+      opts: { token?: string; body?: unknown; headers?: Record<string, string>; ip?: string } = {},
     ): Promise<LightMyRequestResponse> =>
       t.app.inject({
         method,
         url,
+        remoteAddress: opts.ip ?? nextClient(),
         headers: {
           // `token` = the session cookie, sent like a same-origin browser fetch (CSRF guard).
           ...(opts.token
@@ -233,6 +241,46 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
       });
 
+      it('one address asking codes for many emails: the 11th in 10 minutes → 429 with Retry-After', async () => {
+        const ip = '192.0.2.10';
+        for (let i = 0; i < 10; i += 1) {
+          const res = await call('POST', '/api/v1/auth/code', {
+            ip,
+            body: { email: `spray-${i}-${randomUUID()}@test.local` },
+          });
+          expect(res.statusCode).toBe(202);
+        }
+        const res = await call('POST', '/api/v1/auth/code', {
+          ip,
+          body: { email: `spray-x-${randomUUID()}@test.local` },
+        });
+        expect(res.statusCode).toBe(429);
+        expect(code(res)).toBe('TOO_MANY_REQUESTS');
+        expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+        // another address is not affected
+        const other = await call('POST', '/api/v1/auth/code', {
+          ip: '192.0.2.11',
+          body: { email: `spray-y-${randomUUID()}@test.local` },
+        });
+        expect(other.statusCode).toBe(202);
+      });
+
+      it('every response carries the security headers; no CORS for foreign origins', async () => {
+        const res = await call('GET', '/api/v1/plans', {
+          headers: { origin: 'https://evil.example' },
+        });
+        expect(res.headers['content-security-policy']).toContain("default-src 'self'");
+        expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+        expect(res.headers['x-content-type-options']).toBe('nosniff');
+        expect(res.headers['x-frame-options']).toBe('DENY');
+        expect(res.headers['referrer-policy']).toBe('same-origin');
+        expect(res.headers['access-control-allow-origin']).toBeUndefined();
+        const preflight = await call('OPTIONS', '/api/v1/orders', {
+          headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' },
+        });
+        expect(preflight.headers['access-control-allow-origin']).toBeUndefined();
+      });
+
       it('bad input → 400: code not 6 digits, bad email, short link token', async () => {
         const e = `bad-${randomUUID()}@test.local`;
         const cases: [string, Json][] = [
@@ -416,6 +464,22 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
           status: 'FAILED',
           licenseKey: null,
         });
+      });
+
+      it('one buyer placing orders: the 21st in 10 minutes → 429; another buyer is not affected', async () => {
+        const buyer = await signInToken(`many-${randomUUID()}@test.local`);
+        const place = (who: string): Promise<LightMyRequestResponse> =>
+          call('POST', '/api/v1/orders', {
+            token: who,
+            body: { planId: 'engine-monthly' },
+            headers: { 'idempotency-key': `many-${randomUUID()}` },
+          });
+        for (let i = 0; i < 20; i += 1) expect((await place(buyer)).statusCode).toBe(201);
+        const over = await place(buyer);
+        expect(over.statusCode).toBe(429);
+        expect(code(over)).toBe('TOO_MANY_REQUESTS');
+        const other = await signInToken(`other-${randomUUID()}@test.local`);
+        expect((await place(other)).statusCode).toBe(201);
       });
 
       it('another user cannot see my order (404, not 403); malformed id → 400', async () => {
@@ -612,6 +676,37 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(
           code(await call('GET', '/api/v1/admin/licenses?limit=0', { token: adminToken })),
         ).toBe('VALIDATION_ERROR');
+      });
+
+      it('support: admin finds an order by the key the buyer quotes, opens it; a buyer cannot', async () => {
+        const { orderId, key } = await buyLicense();
+        const list = await call('GET', `/api/v1/admin/orders?key=${key.toLowerCase()}`, {
+          token: adminToken,
+        });
+        expect(list.statusCode).toBe(200);
+        expect(list.json<Json[]>().map((o) => [o['id'], o['ownerEmail'], o['licenseKey']])).toEqual(
+          [[orderId, email.toLowerCase(), key]],
+        );
+        const one = await call('GET', `/api/v1/admin/orders/${orderId}`, { token: adminToken });
+        expect(body(one)).toMatchObject({
+          id: orderId,
+          status: 'PAID',
+          license: { key },
+          invoices: [],
+        });
+        expect(code(await call('GET', `/api/v1/admin/orders/${orderId}`, { token }))).toBe(
+          'FORBIDDEN',
+        );
+        expect(
+          code(await call('GET', '/api/v1/admin/orders?status=LOST', { token: adminToken })),
+        ).toBe('VALIDATION_ERROR');
+        const refund = (payload: unknown): Promise<LightMyRequestResponse> =>
+          call('POST', `/api/v1/admin/payments/extra/${randomUUID()}/refund`, {
+            token: adminToken,
+            body: payload,
+          });
+        expect(code(await refund({ amount: '-1' }))).toBe('VALIDATION_ERROR');
+        expect(code(await refund({ amount: '1.5', note: 'tx' }))).toBe('NOT_FOUND');
       });
 
       it('admin finds a user by part of the email, issues to the found id, filters the registry by email', async () => {

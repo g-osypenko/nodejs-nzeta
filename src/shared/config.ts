@@ -22,6 +22,9 @@ const EnvSchema = z
       .optional(),
     COOKIE_SECURE: z.stringbool().default(true),
     MAILER: z.enum(['console', 'memory']).default('console'),
+    // Proxies whose X-Forwarded-For is trusted (proxy-addr syntax): "loopback" behind Caddy or
+    // cloudflared on the same host. Unset = the socket address is the client (direct exposure).
+    TRUST_PROXY: z.string().min(1).optional(),
     // Where buyers ask for help: the letter after a purchase links to it.
     SUPPORT_URL: z.url().default('https://discord.gg/pwJBp5ErDD'),
     LOGIN_CODE_TTL_MINUTES: z.coerce.number().int().positive().max(60).default(10),
@@ -108,6 +111,8 @@ export interface AppConfig {
   /** console = letter in the log (development); memory = in-process outbox (tests, smoke). */
   mailer: 'console' | 'memory';
   supportUrl: string;
+  /** Fastify trustProxy: `null` = trust no proxy. */
+  trustProxy: string | null;
   loginCodeTtlMinutes: number;
   /** Development only: the fixed value of every sign-in code; `null` = random codes. */
   devLoginCode: string | null;
@@ -149,6 +154,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     cookieSecure: e.COOKIE_SECURE,
     mailer: e.MAILER,
     supportUrl: e.SUPPORT_URL,
+    trustProxy: e.TRUST_PROXY ?? null,
     loginCodeTtlMinutes: e.LOGIN_CODE_TTL_MINUTES,
     devLoginCode: e.DEV_LOGIN_CODE ?? null,
     payments: {
