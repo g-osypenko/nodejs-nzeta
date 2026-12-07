@@ -11,6 +11,23 @@ export function isCryptoMethod(value: string): value is CryptoMethod {
   return (CRYPTO_METHODS as readonly string[]).includes(value);
 }
 
+/**
+ * Card payment: the buyer pays on the provider's hosted page and the money reaches us as a
+ * stablecoin on Polygon. Stored as an invoice with this method, next to the crypto ones.
+ */
+export const CARD_METHOD = 'card';
+/** Coins a card payment arrives in (PayGate.to: USDC, sometimes USDT, on Polygon). */
+export const CARD_COINS: readonly string[] = ['polygon_usdc', 'polygon_usdt'];
+
+/** The provider's checkout for one card invoice. */
+export interface CardCheckout {
+  /** Deposit address of the invoice on Polygon: the callback names it in address_in. */
+  addressIn: string;
+  ipnToken: string;
+  /** Hosted payment page to send the buyer to. */
+  url: string;
+}
+
 /** A fresh deposit address for one invoice. */
 export interface CryptoDeposit {
   addressIn: string;
@@ -26,7 +43,7 @@ export interface VerifiedCryptoPayment {
   invoiceId: string;
   /** Transaction that paid the deposit address: each one is credited once. */
   txid: string;
-  /** Provider coin id, e.g. trc20_usdt. */
+  /** Provider coin id, e.g. trc20_usdt; a card payment arrives as one of CARD_COINS. */
   coin: string;
   addressIn: string;
   /** Amount the buyer sent, decimal string. */
@@ -60,6 +77,20 @@ export interface PaymentProvider {
    * @throws AppError PAYMENTS_UNAVAILABLE
    */
   networkFeeCents(method: CryptoMethod): Promise<number>;
+  /** Card payments are configured (a checkout domain and a Polygon payout wallet). */
+  cardAvailable(): boolean;
+  /**
+   * The hosted card page for one invoice. The same invoice always gets the same deposit address,
+   * so calling it again (the buyer comes back to pay) is safe.
+   * @throws AppError PAYMENTS_UNAVAILABLE
+   */
+  createCardCheckout(input: {
+    invoiceId: string;
+    /** What the buyer is charged, USD decimal string, e.g. "12.23". */
+    amountUsd: string;
+    /** The buyer's email: the card provider asks for it. */
+    email: string;
+  }): Promise<CardCheckout>;
   verifyCallback(callback: RawCallback): Promise<CallbackVerdict>;
 }
 

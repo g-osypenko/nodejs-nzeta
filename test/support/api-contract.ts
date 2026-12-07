@@ -559,6 +559,42 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(String(paidOrder['licenseKey'])).toMatch(/^RE-/);
       });
 
+      it('card: methods list card first → page with price / 0.9 → USDC on Polygon → PAID', async () => {
+        const methods = (await call('GET', '/api/v1/payments/methods')).json<Json>();
+        expect(methods['card']).toBe(true);
+        expect((methods['crypto'] as Json[]).map((m) => m['id'])).toContain('trc20_usdt');
+
+        const order = body(
+          await call('POST', '/api/v1/orders', {
+            token,
+            body: { planId: 'engine-monthly' },
+            headers: { 'idempotency-key': randomUUID() },
+          }),
+        );
+        const url = `/api/v1/orders/${String(order['id'])}/card`;
+        const started = await call('POST', url, { token });
+        expect(started.statusCode).toBe(201);
+        const card = body(started);
+        const invoice = card['invoice'] as Json;
+        expect(invoice).toMatchObject({ method: 'card', amount: '12.23', status: 'AWAITING' });
+        expect(String(card['url'])).toMatch(/^https:\/\//);
+        const again = await call('POST', url, { token });
+        expect([again.statusCode, (body(again)['invoice'] as Json)['id']]).toEqual([
+          200,
+          invoice['id'],
+        ]);
+        expect(code(await call('POST', url, { token: adminToken }))).toBe('NOT_FOUND');
+
+        // Arrives after the card provider's fee: 80 % of 12.23 is enough.
+        const paidCall = await pay({ ...invoice, method: 'polygon_usdc' }, 'tx-card', '10.5');
+        expect([paidCall.statusCode, paidCall.body]).toEqual([200, 'ok']);
+        const paidOrder = body(
+          await call('GET', `/api/v1/orders/${String(order['id'])}`, { token }),
+        );
+        expect(paidOrder['status']).toBe('PAID');
+        expect(String(paidOrder['licenseKey'])).toMatch(/^EN-/);
+      });
+
       it('forged callback → 403; unknown method → 409; a foreign order → 404', async () => {
         const order = body(
           await call('POST', '/api/v1/orders', {

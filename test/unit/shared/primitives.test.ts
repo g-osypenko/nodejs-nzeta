@@ -116,12 +116,12 @@ describe('config (env validation, fail fast)', () => {
 
   it('PAYMENTS_PROVIDER: fake by default, refused in production; none is allowed there', () => {
     const mem = { ...base, DATA_SOURCE: 'memory' };
-    expect(loadConfig(mem).payments).toEqual({ provider: 'fake', paygate: null });
+    expect(loadConfig(mem).payments).toEqual({ provider: 'fake', cardFeeRate: 0.1, paygate: null });
     expect(() => loadConfig({ ...mem, NODE_ENV: 'production' })).toThrow(
       /PAYMENTS_PROVIDER=fake shows buyers fake addresses/,
     );
     const none = loadConfig({ ...mem, NODE_ENV: 'production', PAYMENTS_PROVIDER: 'none' });
-    expect(none.payments).toEqual({ provider: 'none', paygate: null });
+    expect(none.payments).toEqual({ provider: 'none', cardFeeRate: 0.1, paygate: null });
   });
 
   it('PAYGATE_API_DOMAIN: the dedicated endpoint or an own domain, never the shared one', () => {
@@ -161,6 +161,42 @@ describe('config (env validation, fail fast)', () => {
     ]) {
       expect(() => domain(notHost)).toThrow(/host name only/);
     }
+  });
+
+  it('PAYGATE_CHECKOUT_DOMAIN: our own domain; the dedicated endpoint for tests only; card fee 0–30 %', () => {
+    const endpoint = 'api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to';
+    const paygate = {
+      ...base,
+      DATA_SOURCE: 'memory',
+      PAYMENTS_PROVIDER: 'paygate',
+      PAYGATE_API_DOMAIN: endpoint,
+      PAYGATE_CALLBACK_URL: 'https://shop.example.com/api/v1/payments/crypto/callback',
+      PAYGATE_CALLBACK_SECRET: 'a'.repeat(64),
+      PAYGATE_WALLET_EVM: `0x${'1'.repeat(40)}`,
+    };
+    const load = (patch: Record<string, string>): ReturnType<typeof loadConfig>['payments'] =>
+      loadConfig({ ...paygate, ...patch }).payments;
+
+    expect(load({}).paygate?.checkoutDomain).toBeUndefined();
+    expect(load({ PAYGATE_CHECKOUT_DOMAIN: ' Pay.MyShop.com ' }).paygate?.checkoutDomain).toBe(
+      'pay.myshop.com',
+    );
+    // No domain yet: the endpoint itself works for a test, never in production.
+    expect(load({ PAYGATE_CHECKOUT_DOMAIN: endpoint }).paygate?.checkoutDomain).toBe(endpoint);
+    expect(() => load({ PAYGATE_CHECKOUT_DOMAIN: endpoint, NODE_ENV: 'production' })).toThrow(
+      /PAYGATE_CHECKOUT_DOMAIN must be your own domain/,
+    );
+    for (const host of ['checkout.paygate.to', 'api-other-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to']) {
+      expect(() => load({ PAYGATE_CHECKOUT_DOMAIN: host })).toThrow(
+        /PAYGATE_CHECKOUT_DOMAIN must be your own domain/,
+      );
+    }
+    expect(() => load({ PAYGATE_CHECKOUT_DOMAIN: 'https://pay.myshop.com' })).toThrow(
+      /host name only/,
+    );
+
+    expect(load({ PAYGATE_CARD_FEE_PERCENT: '7.5' }).cardFeeRate).toBe(0.075);
+    expect(() => load({ PAYGATE_CARD_FEE_PERCENT: '31' })).toThrow(/PAYGATE_CARD_FEE_PERCENT/);
   });
 
   it('parses numbers and booleans from strings', () => {

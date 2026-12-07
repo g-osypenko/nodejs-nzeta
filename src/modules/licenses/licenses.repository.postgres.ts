@@ -299,13 +299,15 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       const [row] = await sql<
         (Omit<PurchaseReceipt, 'crypto'> & {
           cryptoMethod: string | null;
+          cryptoAmountDue: string | null;
           cryptoReceived: string | null;
         })[]
       >`
         SELECT o.id AS order_id, u.email, l.key AS license_key, l.tier,
                p.id AS plan_id, p.name AS plan_name, l.duration_days,
                o.amount_cents AS price_cents, o.paid_at,
-               i.method AS crypto_method, r.received::text AS crypto_received
+               i.method AS crypto_method, i.amount_due::text AS crypto_amount_due,
+               r.received::text AS crypto_received
         FROM orders o
         JOIN users u ON u.id = o.user_id
         JOIN plans p ON p.id = o.plan_id
@@ -316,14 +318,18 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         ) r ON true
         WHERE o.id = ${orderId} AND o.status = 'PAID'`;
       if (!row || row.paidAt === null) return null;
-      const { cryptoMethod, cryptoReceived, ...receipt } = row;
+      const { cryptoMethod, cryptoAmountDue, cryptoReceived, ...receipt } = row;
       return {
         ...receipt,
         paidAt: row.paidAt,
         crypto:
-          cryptoMethod === null || cryptoReceived === null
+          cryptoMethod === null || cryptoAmountDue === null || cryptoReceived === null
             ? null
-            : { method: cryptoMethod, received: normalizeDecimal(cryptoReceived) },
+            : {
+                method: cryptoMethod,
+                amountDue: normalizeDecimal(cryptoAmountDue),
+                received: normalizeDecimal(cryptoReceived),
+              },
       };
     },
 

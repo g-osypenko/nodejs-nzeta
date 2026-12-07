@@ -211,8 +211,11 @@ export interface PurchaseReceipt {
   /** Price of the plan at order time. */
   priceCents: number;
   paidAt: Date;
-  /** Paid in crypto: the network and what arrived on the paying invoice; `null` otherwise. */
-  crypto: { method: string; received: string } | null;
+  /**
+   * Paid through an invoice (crypto, or `card`): its method, amount due and what arrived on it;
+   * `null` otherwise. A card payment arrives after the provider's fee, so the buyer paid amountDue.
+   */
+  crypto: { method: string; amountDue: string; received: string } | null;
 }
 
 export interface CryptoReceiptInput {

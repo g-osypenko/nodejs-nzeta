@@ -11,16 +11,19 @@ const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
  * api.paygate.to no longer accepts requests, so a shop configured with it could not take money.
  * Same rule as PayGate's own WooCommerce plugin.
  */
-const PayGateApiDomain = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .regex(HOST_NAME, 'PAYGATE_API_DOMAIN must be a host name only, without https:// or a path')
-  .refine(
-    (host) =>
-      PAYGATE_DEDICATED_HOST.test(host) || !(host === 'paygate.to' || host.endsWith('.paygate.to')),
-    'PAYGATE_API_DOMAIN must be your dedicated api-….paygate.to endpoint (the shared api.paygate.to is closed) or your own API domain',
-  );
+const hostName = (name: string): z.ZodString =>
+  z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(HOST_NAME, `${name} must be a host name only, without https:// or a path`);
+const isPayGateHost = (host: string): boolean =>
+  host === 'paygate.to' || host.endsWith('.paygate.to');
+
+const PayGateApiDomain = hostName('PAYGATE_API_DOMAIN').refine(
+  (host) => PAYGATE_DEDICATED_HOST.test(host) || !isPayGateHost(host),
+  'PAYGATE_API_DOMAIN must be your dedicated api-….paygate.to endpoint (the shared api.paygate.to is closed) or your own API domain',
+);
 
 const EnvSchema = z
   .object({
@@ -73,6 +76,12 @@ const EnvSchema = z
       .regex(/^T[1-9A-HJ-NP-Za-km-z]{33}$/, 'TRON address T… expected')
       .optional(),
     PAYGATE_WALLET_TON: z.string().min(48).max(67).optional(),
+    // Card payments: the hosted payment page opens on this host (our own domain, proxied to the
+    // endpoint). Without it card payments are off.
+    PAYGATE_CHECKOUT_DOMAIN: hostName('PAYGATE_CHECKOUT_DOMAIN').optional(),
+    // Share of a card payment the providers keep (PayGate 2–7 % + the card provider): the buyer
+    // pays it on top of the price (docs/product/payments.md).
+    PAYGATE_CARD_FEE_PERCENT: z.coerce.number().min(0).max(30).default(10),
     NODE_ENV: z.string().optional(),
   })
   .refine((env) => env.DATA_SOURCE === 'memory' || env.DATABASE_URL !== undefined, {
@@ -97,6 +106,19 @@ const EnvSchema = z
       message:
         'PAYMENTS_PROVIDER=paygate needs PAYGATE_API_DOMAIN, PAYGATE_CALLBACK_URL, PAYGATE_CALLBACK_SECRET and at least one PAYGATE_WALLET_*',
       path: ['PAYMENTS_PROVIDER'],
+    },
+  )
+  // PayGate's own hosts are refused (checkout.paygate.to is closed). The dedicated endpoint itself
+  // works for a test without a domain, but it shows the endpoint to buyers, who could get it blocked.
+  .refine(
+    (env) =>
+      env.PAYGATE_CHECKOUT_DOMAIN === undefined ||
+      !isPayGateHost(env.PAYGATE_CHECKOUT_DOMAIN) ||
+      (env.PAYGATE_CHECKOUT_DOMAIN === env.PAYGATE_API_DOMAIN && env.NODE_ENV !== 'production'),
+    {
+      message:
+        'PAYGATE_CHECKOUT_DOMAIN must be your own domain (e.g. pay.your-shop.com); the dedicated endpoint is allowed for tests only, never when NODE_ENV=production',
+      path: ['PAYGATE_CHECKOUT_DOMAIN'],
     },
   )
   // A fixed sign-in code is a skeleton key: it must never reach a production process.
@@ -138,14 +160,18 @@ export interface AppConfig {
   loginCodeTtlMinutes: number;
   /** Development only: the fixed value of every sign-in code; `null` = random codes. */
   devLoginCode: string | null;
-  /** Crypto payment provider; `paygate` is set only for PayGate. */
+  /** Payment provider; `paygate` is set only for PayGate. */
   payments: {
     provider: 'fake' | 'paygate' | 'none';
+    /** Share of a card payment the buyer pays on top for the providers' fees, e.g. 0.1. */
+    cardFeeRate: number;
     paygate: {
       apiDomain: string;
       callbackUrl: string;
       callbackSecret: string;
       wallets: { evm?: string; tron?: string; ton?: string };
+      /** Hosted card page host; absent = no card payments. */
+      checkoutDomain?: string;
     } | null;
   };
 }
@@ -181,6 +207,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     devLoginCode: e.DEV_LOGIN_CODE ?? null,
     payments: {
       provider: e.PAYMENTS_PROVIDER,
+      cardFeeRate: e.PAYGATE_CARD_FEE_PERCENT / 100,
       paygate:
         e.PAYMENTS_PROVIDER === 'paygate' &&
         e.PAYGATE_API_DOMAIN !== undefined &&
@@ -195,6 +222,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
                 ...(e.PAYGATE_WALLET_TRON === undefined ? {} : { tron: e.PAYGATE_WALLET_TRON }),
                 ...(e.PAYGATE_WALLET_TON === undefined ? {} : { ton: e.PAYGATE_WALLET_TON }),
               },
+              ...(e.PAYGATE_CHECKOUT_DOMAIN === undefined
+                ? {}
+                : { checkoutDomain: e.PAYGATE_CHECKOUT_DOMAIN }),
             }
           : null,
     },

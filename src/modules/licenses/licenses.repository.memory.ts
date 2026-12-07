@@ -257,7 +257,11 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         priceCents: order.amountCents,
         paidAt: order.paidAt,
         crypto: paying
-          ? { method: paying.method, received: fromMicros(receivedMicros(paying.id)) }
+          ? {
+              method: paying.method,
+              amountDue: paying.amountDue,
+              received: fromMicros(receivedMicros(paying.id)),
+            }
           : null,
       };
     },

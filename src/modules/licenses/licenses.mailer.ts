@@ -1,5 +1,6 @@
 import { logger } from '../../shared/logger.js';
 import { centsToDecimal } from '../../shared/money.js';
+import { CARD_METHOD } from './licenses.payments.js';
 import type { PurchaseReceipt } from './licenses.repository.js';
 
 /**
@@ -37,9 +38,13 @@ const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' 
 export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): PurchaseLetter {
   const r = receipt;
   const licensesUrl = `${links.appBaseUrl}/licenses`;
-  const paid = r.crypto
+  // A card payment reaches us after the provider's fee: the buyer was charged the amount due.
+  const card = r.crypto?.method === CARD_METHOD;
+  const paidCrypto = r.crypto
     ? `${r.crypto.received} USDT, ${NETWORKS[r.crypto.method] ?? r.crypto.method}`
     : `$${centsToDecimal(r.priceCents)}`;
+  const paidEn = card ? `$${r.crypto?.amountDue ?? ''} by card` : paidCrypto;
+  const paidUk = card ? `$${r.crypto?.amountDue ?? ''} карткою` : paidCrypto;
   const termEn =
     r.durationDays === null
       ? 'lifetime'
@@ -54,7 +59,7 @@ export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): 
     `License key: ${r.licenseKey}`,
     `Bought for: ${r.email}`,
     `Plan: ${r.planName} (${termEn})`,
-    `Paid: ${paid}, ${utc(r.paidAt)}`,
+    `Paid: ${paidEn}, ${utc(r.paidAt)}`,
     `Order: ${r.orderId}`,
     '',
     `Your keys are always on the site: ${licensesUrl}`,
@@ -67,7 +72,7 @@ export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): 
     `Ключ ліцензії: ${r.licenseKey}`,
     `Куплено на пошту: ${r.email}`,
     `Тариф: ${r.planName} (${termUk})`,
-    `Оплачено: ${paid}, ${utc(r.paidAt)}`,
+    `Оплачено: ${paidUk}, ${utc(r.paidAt)}`,
     `Замовлення: ${r.orderId}`,
     '',
     `Ваші ключі завжди є на сайті: ${licensesUrl}`,

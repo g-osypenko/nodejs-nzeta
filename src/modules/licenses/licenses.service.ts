@@ -11,6 +11,8 @@ import { generateLicenseKey } from '../../shared/license-key.js';
 import { logger } from '../../shared/logger.js';
 import { centsToDecimal, fromMicros, toMicros } from '../../shared/money.js';
 import {
+  CARD_COINS,
+  CARD_METHOD,
   isCryptoMethod,
   type CryptoMethod,
   type PaymentProvider,
@@ -49,6 +51,16 @@ export interface LicensesService {
   myLicenses(): Promise<LicenseRow[]>;
   /** Crypto networks the buyer can choose from. */
   cryptoMethods(): readonly CryptoMethod[];
+  /** Card payments are configured. */
+  cardAvailable(): boolean;
+  /**
+   * The provider's card page for one's own PENDING order: price plus the card fee share, in USD.
+   * One card invoice per order; asking again returns it with the same page.
+   * @throws AppError PAYMENT_METHOD_UNAVAILABLE | ORDER_NOT_PAYABLE | ORDER_PARTLY_PAID
+   */
+  startCardPayment(
+    orderId: string,
+  ): Promise<{ invoice: CryptoPayment; url: string; created: boolean }>;
   /**
    * Deposit address and exact amount for paying one's own PENDING order on one network. The same
    * network returns the same invoice; an expired one is renewed (same address, fresh amount).
@@ -89,6 +101,8 @@ export interface LicensesServiceDeps {
   payments: PaymentProvider;
   /** The letter with the key once an order is paid. */
   mailer: PurchaseMailer;
+  /** Share of a card payment the buyer pays on top for the providers' fees, e.g. 0.1. */
+  cardFeeRate: number;
   /** Clock for invoice expiry; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -140,6 +154,10 @@ export function cryptoPaymentAt(invoice: CryptoInvoiceView, now: Date): CryptoPa
   const due = toMicros(invoice.amountDue);
   const remaining = fromMicros(due > received ? due - received : 0n);
   if (received > 0n) return { ...invoice, status: 'PARTIAL', secondsLeft: null, remaining };
+  // A card price has no network fee in it, so it never goes stale: the page stays valid.
+  if (invoice.method === CARD_METHOD) {
+    return { ...invoice, status: 'AWAITING', secondsLeft: null, remaining };
+  }
   const secondsLeft = Math.max(
     0,
     Math.ceil((expiresAtOf(invoice).getTime() - now.getTime()) / 1000),
@@ -167,6 +185,15 @@ export type CryptoCallbackResult =
  */
 export const CRYPTO_MIN_PAID_RATIO = 0.98;
 
+/**
+ * A card order is paid once 80 % of the card total reaches us. The money arrives after the card
+ * provider's fee, which varies by provider; the buyer pays `cardFeeRate` on top, so with the
+ * default 10 % we never accept less than ~89 % of the plan price. The buyer can see and edit the
+ * amount in the payment link: this ratio is also what stops them from paying less (PayGate's own
+ * plugins accept 60 %).
+ */
+export const CARD_MIN_PAID_RATIO = 0.8;
+
 /** Price grossed up so that after the provider keeps `feeRate` the full price remains, in cents. */
 export function grossUpCents(priceCents: number, feeRate: number): number {
   const keepBp = 10_000 - Math.round(feeRate * 10_000);
@@ -184,6 +211,7 @@ export function createLicensesService({
   webhookSecret,
   payments,
   mailer,
+  cardFeeRate,
   now: clock = (): Date => new Date(),
 }: LicensesServiceDeps): LicensesService {
   /**
@@ -274,6 +302,63 @@ export function createLicensesService({
       return payments.cryptoMethods();
     },
 
+    cardAvailable() {
+      return payments.cardAvailable();
+    },
+
+    async startCardPayment(orderId) {
+      const user = requireUser();
+      if (!payments.cardAvailable()) {
+        throw new AppError('PAYMENT_METHOD_UNAVAILABLE', 'Card payments are not accepted');
+      }
+      const order = await repo.findOrder(orderId);
+      // Someone else's order is reported as missing, as in getOrder.
+      if (!order || order.userId !== user.id) throw notFound('Order');
+      if (order.status !== 'PENDING') {
+        throw new AppError('ORDER_NOT_PAYABLE', `Order is already ${order.status}`);
+      }
+      adoptProcessId(order.processId);
+
+      const invoices = await repo.listCryptoInvoices(order.id);
+      const funded = invoices.find((i) => toMicros(i.received) > 0n);
+      if (funded && funded.method !== CARD_METHOD) {
+        throw new AppError(
+          'ORDER_PARTLY_PAID',
+          `Order is partly paid on ${funded.method}: send the rest to the same address`,
+        );
+      }
+      const now = clock();
+      // expires_at only orders the invoices: the one started last is shown (cryptoPaymentAt).
+      const expiresAt = new Date(now.getTime() + INVOICE_TTL_MS);
+      const amountDue = centsToDecimal(grossUpCents(order.amountCents, cardFeeRate));
+      const checkoutFor = (invoiceId: string): ReturnType<PaymentProvider['createCardCheckout']> =>
+        payments.createCardCheckout({ invoiceId, amountUsd: amountDue, email: user.email });
+
+      const existing = invoices.find((i) => i.method === CARD_METHOD);
+      if (existing) {
+        const checkout = await checkoutFor(existing.id);
+        const renewed = await repo.renewCryptoInvoice({ id: existing.id, amountDue, expiresAt });
+        logger.info({ orderId: order.id, amountDue }, 'card payment resumed');
+        return { invoice: cryptoPaymentAt(renewed, now), url: checkout.url, created: false };
+      }
+
+      const id = randomUUID();
+      const checkout = await checkoutFor(id);
+      const invoice = await repo.createCryptoInvoice({
+        id,
+        orderId: order.id,
+        method: CARD_METHOD,
+        amountDue,
+        addressIn: checkout.addressIn,
+        ipnToken: checkout.ipnToken,
+        expiresAt,
+      });
+      // A concurrent request stored its own card invoice first: send the buyer to that one.
+      const url = invoice.id === id ? checkout.url : (await checkoutFor(invoice.id)).url;
+      logger.info({ orderId: order.id, amountDue }, 'card payment started');
+      return { invoice: cryptoPaymentAt(invoice, now), url, created: invoice.id === id };
+    },
+
     async createCryptoInvoice(orderId, method) {
       const user = requireUser();
       if (!isCryptoMethod(method) || !payments.cryptoMethods().includes(method)) {
@@ -358,7 +443,9 @@ export function createLicensesService({
       const order = await repo.findOrder(invoice.orderId);
       if (order) adoptProcessId(order.processId);
       const sameAddress = verdict.addressIn.toLowerCase() === invoice.addressIn.toLowerCase();
-      if (verdict.coin !== invoice.method || !sameAddress) {
+      const card = invoice.method === CARD_METHOD;
+      const coinFits = card ? CARD_COINS.includes(verdict.coin) : verdict.coin === invoice.method;
+      if (!coinFits || !sameAddress) {
         logger.warn(
           { invoiceId: invoice.id, coin: verdict.coin, method: invoice.method, sameAddress },
           'crypto callback does not match the invoice',
@@ -370,7 +457,7 @@ export function createLicensesService({
         invoiceId: invoice.id,
         txid: verdict.txid,
         valueCoin: verdict.valueCoin,
-        minPaidRatio: CRYPTO_MIN_PAID_RATIO,
+        minPaidRatio: card ? CARD_MIN_PAID_RATIO : CRYPTO_MIN_PAID_RATIO,
         generateKey: generateLicenseKey,
       });
       const log = {
