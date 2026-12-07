@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, describeError, type CryptoInvoice, type PaymentMethods } from '../api';
+import {
+  api,
+  describeError,
+  type CardOption,
+  type CryptoInvoice,
+  type PaymentMethods,
+} from '../api';
 import { useI18n } from '../i18n';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
@@ -69,8 +75,9 @@ function DevPay({
 }
 
 /**
- * Card first: the button opens the provider's page (Visa, Mastercard, Apple Pay, Google Pay…).
- * Once started, the order shows the card invoice and the same button opens the same page again.
+ * Card first: a button per payment service, each at its own price (the gateway's fee differs by
+ * service); the button opens that service's page. Once started, the order shows the card invoice
+ * and the buyer can choose again.
  */
 function CardPayment({
   orderId,
@@ -82,16 +89,23 @@ function CardPayment({
   onChanged: () => void;
 }): ReactElement {
   const { t } = useI18n();
-  const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState<CardOption[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   // Fake provider: no page to open, the dev command is shown instead.
   const [fake, setFake] = useState<CryptoInvoice | null>(null);
+  const partial = (fake ?? current)?.status === 'PARTIAL';
 
-  const start = async (): Promise<void> => {
-    setBusy(true);
+  useEffect(() => {
+    if (partial) return;
+    api.cardOptions(orderId).then(setOptions).catch(setFailure);
+  }, [orderId, partial]);
+
+  const start = async (provider: string): Promise<void> => {
+    setBusy(provider);
     setFailure(null);
     try {
-      const { url, invoice } = await api.cardPayment(orderId);
+      const { url, invoice } = await api.cardPayment(orderId, provider);
       if (invoice.address.startsWith('FAKE-')) {
         setFake(invoice);
         onChanged();
@@ -101,7 +115,7 @@ function CardPayment({
     } catch (e) {
       setFailure(e);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -122,11 +136,29 @@ function CardPayment({
   }
   return (
     <div className="card-pay">
+      <p>
+        <strong>{t.order.payByCard}</strong>
+      </p>
       {invoice && <p className="muted">{t.order.cardStarted(invoice.amount)}</p>}
-      <button type="button" className="button" disabled={busy} onClick={() => void start()}>
-        {invoice ? t.order.cardAgain : t.order.payByCard}
-      </button>
-      <p className="muted">{invoice ? t.order.waiting : t.order.cardNote}</p>
+      <p className="muted">{invoice ? t.order.cardAgain : t.order.cardNote}</p>
+      {options === null && failure === null && <p className="muted">{t.loading}</p>}
+      {options?.length === 0 && <p className="muted">{t.order.cardNone}</p>}
+      {options && options.length > 0 && (
+        <div className="card-services">
+          {options.map((o) => (
+            <button
+              key={o.provider}
+              type="button"
+              className="button secondary card-service"
+              disabled={busy !== null}
+              onClick={() => void start(o.provider)}
+            >
+              <span>{o.name}</span>
+              <span className="price">${o.amount}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {failure !== null && <p className="error">{describeError(failure, t.errors)}</p>}
       {invoice && <DevPay invoice={invoice} amount={invoice.amount} />}
     </div>

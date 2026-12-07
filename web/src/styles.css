@@ -422,8 +422,24 @@ a {
   margin: 16px 0;
 }
 
-.card-pay .button {
-  margin: 4px 0 8px;
+/* one button per card service: name on the left, its price on the right */
+.card-services {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.card-service {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.card-service .price {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 /* "or pay with crypto": a divider line with the words in the middle */

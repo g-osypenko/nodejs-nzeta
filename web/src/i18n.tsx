@@ -105,12 +105,14 @@ const uk = {
     summary: 'Тариф',
     created: 'створено',
     pending: 'очікує оплати',
-    payByCard: 'Оплатити карткою',
+    payByCard: 'Оплата карткою',
     cardNote:
-      'Visa, Mastercard, Apple Pay, Google Pay та інші: відкриється сторінка платіжного провайдера. До ціни додано комісію за оплату карткою.',
+      'Visa, Mastercard, Apple Pay, Google Pay та інші. Оберіть платіжний сервіс: у кожного своя комісія, вона вже в ціні. Відкриється сторінка обраного сервісу.',
+    cardNone:
+      'Зараз жоден платіжний сервіс не приймає цю суму. Оплатіть криптою або спробуйте пізніше.',
     cardStarted: (amount: string): string =>
       `Оплату карткою розпочато: $${amount}. Якщо вже заплатили, ключ з’явиться тут, щойно провайдер підтвердить оплату (зазвичай кілька хвилин).`,
-    cardAgain: 'Відкрити сторінку оплати ще раз',
+    cardAgain: 'Можна обрати сервіс ще раз, наприклад інший, якщо цей не пройшов:',
     cardPartial: (received: string, amount: string): string =>
       `Від провайдера надійшло ${received} з $${amount}: цього замало, щоб видати ключ.`,
     orCrypto: 'або криптою',
@@ -287,10 +289,11 @@ const en: Messages = {
     pending: 'awaiting payment',
     payByCard: 'Pay by card',
     cardNote:
-      "Visa, Mastercard, Apple Pay, Google Pay and more: the payment provider's page opens. The card payment fee is added to the price.",
+      "Visa, Mastercard, Apple Pay, Google Pay and more. Choose a payment service: each has its own fee, already in the price. The service's page opens.",
+    cardNone: 'No payment service takes this amount right now. Pay with crypto or try again later.',
     cardStarted: (amount) =>
       `Card payment started: $${amount}. If you have paid, your key will appear here once the provider confirms the payment (usually a few minutes).`,
-    cardAgain: 'Open the payment page again',
+    cardAgain: 'You can choose a service again, for example another one if this one failed:',
     cardPartial: (received, amount) =>
       `The provider sent ${received} of $${amount}: not enough to issue the key.`,
     orCrypto: 'or pay with crypto',

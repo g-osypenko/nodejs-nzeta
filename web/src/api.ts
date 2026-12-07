@@ -72,7 +72,14 @@ export interface PaymentMethods {
   crypto: CryptoMethod[];
 }
 
-/** The provider's card page for one order, and its invoice (method `card`, amount in USD). */
+/** One card service for an order, at its own price (USD). */
+export interface CardOption {
+  provider: string;
+  name: string;
+  amount: string;
+}
+
+/** The chosen card service's page for one order, and its invoice (method `card`, amount in USD). */
 export interface CardPayment {
   url: string;
   invoice: CryptoInvoice;
@@ -176,9 +183,12 @@ export const api = {
   logout: (): Promise<void> => request('/auth/logout', { method: 'POST' }),
   me: (): Promise<User> => request('/auth/me'),
   paymentMethods: (): Promise<PaymentMethods> => request('/payments/methods'),
-  /** Same order → the same card invoice and page. */
-  cardPayment: (orderId: string): Promise<CardPayment> =>
-    request(`/orders/${orderId}/card`, { method: 'POST' }),
+  /** Card services for the order, cheapest first. */
+  cardOptions: (orderId: string): Promise<CardOption[]> =>
+    request(`/orders/${orderId}/card-providers`),
+  /** Same order → the same card invoice, priced for the chosen service. */
+  cardPayment: (orderId: string, provider: string): Promise<CardPayment> =>
+    request(`/orders/${orderId}/card`, { method: 'POST', body: { provider } }),
   /** Same order and network → the same address and amount. */
   cryptoInvoice: (orderId: string, method: string): Promise<CryptoInvoice> =>
     request(`/orders/${orderId}/crypto`, { method: 'POST', body: { method } }),
