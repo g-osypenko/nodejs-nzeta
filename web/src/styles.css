@@ -422,24 +422,87 @@ a {
   margin: 16px 0;
 }
 
-/* one button per card service: name on the left, its price on the right */
-.card-services {
+p.small {
+  font-size: 0.85rem;
+}
+
+/* card services: a tile per service, logo in the text colour, green on hover */
+.service-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
   gap: 8px;
-  margin: 8px 0 12px;
+  margin: 10px 0 12px;
 }
 
-.card-service {
+.service-tile {
   display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  text-align: left;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 2%);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.15s;
 }
 
-.card-service .price {
-  font-variant-numeric: tabular-nums;
+.service-tile:hover:not(:disabled),
+.service-tile:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  outline: none;
+}
+
+.service-tile:disabled {
+  cursor: progress;
+  opacity: 0.5;
+}
+
+.service-tile.busy {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
+.service-logo {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+/* wordmarks: the same height, as wide as their shape, never wider than the tile allows */
+.service-logo.wide {
+  width: auto;
+  max-width: 72px;
+}
+
+.service-logo.monogram {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.service-name {
+  font-size: 0.85rem;
   font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.service-meta {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
 }
 
 /* "or pay with crypto": a divider line with the words in the middle */

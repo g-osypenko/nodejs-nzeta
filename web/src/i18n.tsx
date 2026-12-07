@@ -105,14 +105,16 @@ const uk = {
     summary: 'Тариф',
     created: 'створено',
     pending: 'очікує оплати',
-    payByCard: 'Оплата карткою',
-    cardNote:
-      'Visa, Mastercard, Apple Pay, Google Pay та інші. Оберіть платіжний сервіс: у кожного своя комісія, вона вже в ціні. Відкриється сторінка обраного сервісу.',
+    payByCard: 'Оплатити карткою',
+    cardNote: 'Visa, Mastercard, Apple Pay, Google Pay та інші.',
+    cardTitle: 'Оплата карткою',
+    cardChoose:
+      'Оберіть платіжний сервіс. У кожного своя комісія, вона вже входить у ціну. Відкриється сторінка сервісу.',
     cardNone:
       'Зараз жоден платіжний сервіс не приймає цю суму. Оплатіть криптою або спробуйте пізніше.',
     cardStarted: (amount: string): string =>
       `Оплату карткою розпочато: $${amount}. Якщо вже заплатили, ключ з’явиться тут, щойно провайдер підтвердить оплату (зазвичай кілька хвилин).`,
-    cardAgain: 'Можна обрати сервіс ще раз, наприклад інший, якщо цей не пройшов:',
+    cardAgain: 'Обрати сервіс ще раз',
     cardPartial: (received: string, amount: string): string =>
       `Від провайдера надійшло ${received} з $${amount}: цього замало, щоб видати ключ.`,
     orCrypto: 'або криптою',
@@ -288,12 +290,14 @@ const en: Messages = {
     created: 'created',
     pending: 'awaiting payment',
     payByCard: 'Pay by card',
-    cardNote:
-      "Visa, Mastercard, Apple Pay, Google Pay and more. Choose a payment service: each has its own fee, already in the price. The service's page opens.",
+    cardNote: 'Visa, Mastercard, Apple Pay, Google Pay and more.',
+    cardTitle: 'Card payment',
+    cardChoose:
+      "Choose a payment service. Each has its own fee, already in the price. The service's page opens.",
     cardNone: 'No payment service takes this amount right now. Pay with crypto or try again later.',
     cardStarted: (amount) =>
       `Card payment started: $${amount}. If you have paid, your key will appear here once the provider confirms the payment (usually a few minutes).`,
-    cardAgain: 'You can choose a service again, for example another one if this one failed:',
+    cardAgain: 'Choose a service again',
     cardPartial: (received, amount) =>
       `The provider sent ${received} of $${amount}: not enough to issue the key.`,
     orCrypto: 'or pay with crypto',

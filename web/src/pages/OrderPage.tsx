@@ -8,6 +8,7 @@ import {
   type PaymentMethods,
 } from '../api';
 import { useI18n } from '../i18n';
+import { CARD_LOGO_BOXES, CARD_LOGOS } from '../card-logos';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
@@ -75,9 +76,58 @@ function DevPay({
 }
 
 /**
- * Card first: a button per payment service, each at its own price (the gateway's fee differs by
- * service); the button opens that service's page. Once started, the order shows the card invoice
- * and the buyer can choose again.
+ * "PayPal (USA)" → PayPal, note USA. A part in brackets that is not a region names the service the
+ * buyer meets: "Stix (MoonPay)" → MoonPay, note Stix.
+ */
+function splitServiceName(full: string): { name: string; note: string | null } {
+  const m = /^(.+?)\s*\(([^)]+)\)\s*$/.exec(full);
+  if (!m?.[1] || !m[2]) return { name: full, note: null };
+  return /^[A-Z/ ]+$/.test(m[2]) ? { name: m[1], note: m[2] } : { name: m[2], note: m[1] };
+}
+
+/** The service's logo in the text colour; a plain card for Stix, a monogram for the rest. */
+function ServiceLogo({ id, name }: { id: string; name: string }): ReactElement {
+  const path = CARD_LOGOS[id];
+  const box = CARD_LOGO_BOXES[id];
+  if (path) {
+    return (
+      <svg
+        className={box ? 'service-logo wide' : 'service-logo'}
+        viewBox={box ?? '0 0 24 24'}
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d={path} fill="currentColor" />
+      </svg>
+    );
+  }
+  if (id === 'creditcard') {
+    return (
+      <svg
+        className="service-logo"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        focusable="false"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      >
+        <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+        <path d="M2.5 9.5h19M6 15h4" />
+      </svg>
+    );
+  }
+  return (
+    <span className="service-logo monogram" aria-hidden="true">
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/**
+ * Card first: one button; it opens a grid of payment services, each at its own price (the
+ * gateway's fee differs by service), and a tile opens that service's page. Once started, the order
+ * shows the card invoice and the buyer can choose again.
  */
 function CardPayment({
   orderId,
@@ -89,6 +139,7 @@ function CardPayment({
   onChanged: () => void;
 }): ReactElement {
   const { t } = useI18n();
+  const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<CardOption[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
@@ -96,10 +147,11 @@ function CardPayment({
   const [fake, setFake] = useState<CryptoInvoice | null>(null);
   const partial = (fake ?? current)?.status === 'PARTIAL';
 
+  // The list (and its call to the gateway) only once the buyer chose to pay by card.
   useEffect(() => {
-    if (partial) return;
+    if (!open || partial) return;
     api.cardOptions(orderId).then(setOptions).catch(setFailure);
-  }, [orderId, partial]);
+  }, [open, orderId, partial]);
 
   const start = async (provider: string): Promise<void> => {
     setBusy(provider);
@@ -136,28 +188,46 @@ function CardPayment({
   }
   return (
     <div className="card-pay">
-      <p>
-        <strong>{t.order.payByCard}</strong>
-      </p>
       {invoice && <p className="muted">{t.order.cardStarted(invoice.amount)}</p>}
-      <p className="muted">{invoice ? t.order.cardAgain : t.order.cardNote}</p>
-      {options === null && failure === null && <p className="muted">{t.loading}</p>}
-      {options?.length === 0 && <p className="muted">{t.order.cardNone}</p>}
-      {options && options.length > 0 && (
-        <div className="card-services">
-          {options.map((o) => (
-            <button
-              key={o.provider}
-              type="button"
-              className="button secondary card-service"
-              disabled={busy !== null}
-              onClick={() => void start(o.provider)}
-            >
-              <span>{o.name}</span>
-              <span className="price">${o.amount}</span>
-            </button>
-          ))}
-        </div>
+      {!open ? (
+        <>
+          <button type="button" className="button" onClick={() => setOpen(true)}>
+            {invoice ? t.order.cardAgain : t.order.payByCard}
+          </button>
+          <p className="muted small">{t.order.cardNote}</p>
+        </>
+      ) : (
+        <>
+          <p>
+            <strong>{t.order.cardTitle}</strong>
+          </p>
+          <p className="muted small">{t.order.cardChoose}</p>
+          {options === null && failure === null && <p className="muted">{t.loading}</p>}
+          {options?.length === 0 && <p className="muted">{t.order.cardNone}</p>}
+          {options && options.length > 0 && (
+            <div className="service-grid">
+              {options.map((o) => {
+                const { name, note } = splitServiceName(o.name);
+                return (
+                  <button
+                    key={o.provider}
+                    type="button"
+                    className={`service-tile${busy === o.provider ? ' busy' : ''}`}
+                    disabled={busy !== null}
+                    aria-label={`${o.name}, $${o.amount}`}
+                    onClick={() => void start(o.provider)}
+                  >
+                    <ServiceLogo id={o.provider} name={name} />
+                    <span className="service-name">{name}</span>
+                    <span className="service-meta">
+                      {note && <>{note} · </>}${o.amount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
       )}
       {failure !== null && <p className="error">{describeError(failure, t.errors)}</p>}
       {invoice && <DevPay invoice={invoice} amount={invoice.amount} />}
