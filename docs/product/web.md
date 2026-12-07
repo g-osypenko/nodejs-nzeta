@@ -19,12 +19,11 @@
 - Немає тестів компонентів і e2e браузером.
 - Немає сторінки адмінки, хоча API для неї є: реєстр `GET admin/licenses?status&email`, пошук користувача `GET admin/users?email` (частина email → `id` і кількість ліцензій, щоб видати ключ через `POST admin/licenses`), бан і скидання HWID — лише адмін.
 - Замовлення лишається `PENDING`: справжнього платіжного провайдера немає (spec §7).
-- Немає CSP і security-заголовків (helmet).
 
 ## Відкриті рішення (ухвалює власник продукту)
 
 1. ~~**Сесія**~~ — вирішено: httpOnly-cookie + перевірка `Origin` ([ADR 0011](../adr/0011-passwordless-email-code-and-cookie-session.md)). Вхід паролем прибрано зовсім (крок 2 ADR 0011).
-2. **CORS:** зараз `origin: true` — за same-origin його можна вимкнути взагалі або звузити до allowlist (лоадер ходить не з браузера, CORS йому не потрібен).
+2. ~~**CORS**~~ — вирішено: CORS прибрано зовсім, див. [security.md](security.md).
 3. **Платіжний провайдер:** LiqPay / WayForPay / Stripe — підписаний вебхук (HMAC) замість спільного секрету.
 4. **Тести фронту:** Vitest + Testing Library (компоненти) і Playwright (сценарій покупця) — у CI як окремий required check.
 5. **VPS:** Caddy (HTTPS, статика `web/dist`, reverse proxy `/api` → 2 контейнери blue/green) — заміна кроку Render у CD.
