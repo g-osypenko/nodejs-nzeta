@@ -1,5 +1,27 @@
 import { z } from 'zod';
 
+/** A merchant's own PayGate endpoint, e.g. api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to. */
+const PAYGATE_DEDICATED_HOST = /^api-(?:[a-z0-9]{1,34}-)?[0-9a-f]{24}\.paygate\.to$/;
+/** A bare host name: no scheme, port, path or trailing dot. */
+const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/**
+ * PayGate API host (docs/product/payments.md): the merchant's dedicated api-….paygate.to or their
+ * own white-label domain in front of it. Any other paygate.to host is refused: the shared
+ * api.paygate.to no longer accepts requests, so a shop configured with it could not take money.
+ * Same rule as PayGate's own WooCommerce plugin.
+ */
+const PayGateApiDomain = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(HOST_NAME, 'PAYGATE_API_DOMAIN must be a host name only, without https:// or a path')
+  .refine(
+    (host) =>
+      PAYGATE_DEDICATED_HOST.test(host) || !(host === 'paygate.to' || host.endsWith('.paygate.to')),
+    'PAYGATE_API_DOMAIN must be your dedicated api-….paygate.to endpoint (the shared api.paygate.to is closed) or your own API domain',
+  );
+
 const EnvSchema = z
   .object({
     PORT: z.coerce.number().int().positive().default(3000),
@@ -36,7 +58,7 @@ const EnvSchema = z
     // Crypto payments (docs/product/payments.md): fake = development addresses, never in production;
     // none = no way to pay (a production image before PayGate is configured).
     PAYMENTS_PROVIDER: z.enum(['fake', 'paygate', 'none']).default('fake'),
-    PAYGATE_API_DOMAIN: z.string().min(1).optional(),
+    PAYGATE_API_DOMAIN: PayGateApiDomain.optional(),
     PAYGATE_CALLBACK_URL: z.url().optional(),
     PAYGATE_CALLBACK_SECRET: z
       .string()

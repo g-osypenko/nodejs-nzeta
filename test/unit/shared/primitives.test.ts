@@ -124,6 +124,45 @@ describe('config (env validation, fail fast)', () => {
     expect(none.payments).toEqual({ provider: 'none', paygate: null });
   });
 
+  it('PAYGATE_API_DOMAIN: the dedicated endpoint or an own domain, never the shared one', () => {
+    const paygate = {
+      ...base,
+      DATA_SOURCE: 'memory',
+      PAYMENTS_PROVIDER: 'paygate',
+      PAYGATE_CALLBACK_URL: 'https://shop.example.com/api/v1/payments/crypto/callback',
+      PAYGATE_CALLBACK_SECRET: 'a'.repeat(64),
+      PAYGATE_WALLET_EVM: `0x${'1'.repeat(40)}`,
+    };
+    const domain = (value: string): string | undefined =>
+      loadConfig({ ...paygate, PAYGATE_API_DOMAIN: value }).payments.paygate?.apiDomain;
+
+    expect(domain('api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to')).toBe(
+      'api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to',
+    );
+    expect(domain('api-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to')).toBe(
+      'api-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to',
+    );
+    // Pasted with stray spaces or capitals: still the same host.
+    expect(domain(' API-MyShop-1A2B3C4D5E6F7A8B9C0D1E2F.paygate.to ')).toBe(
+      'api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to',
+    );
+    expect(domain('api.myshop.com')).toBe('api.myshop.com');
+
+    for (const shared of ['api.paygate.to', 'checkout.paygate.to', 'paygate.to']) {
+      expect(() => domain(shared)).toThrow(/shared api\.paygate\.to is closed/);
+    }
+    // Too short a suffix: not an endpoint PayGate issues.
+    expect(() => domain('api-myshop-1a2b.paygate.to')).toThrow(/dedicated api-….paygate.to/);
+    for (const notHost of [
+      'https://api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to',
+      'api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to/',
+      'api.myshop.com:8443',
+      'localhost',
+    ]) {
+      expect(() => domain(notHost)).toThrow(/host name only/);
+    }
+  });
+
   it('parses numbers and booleans from strings', () => {
     const c = loadConfig({ ...base, DATA_SOURCE: 'memory', PORT: '8080', DEBUG_HEADERS: 'true' });
     expect(c.port).toBe(8080);
