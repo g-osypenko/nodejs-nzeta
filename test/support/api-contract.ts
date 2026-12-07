@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TEST_ADMIN, TEST_WEBHOOK_SECRET, type TestApp } from './app.js';
+import { signFakeCallback } from '../../src/modules/licenses/licenses.payments.fake.js';
 
 type Json = Record<string, unknown>;
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
@@ -427,6 +428,90 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(code(await call('GET', '/api/v1/orders/not-a-uuid', { token }))).toBe(
           'VALIDATION_ERROR',
         );
+      });
+    });
+
+    describe('crypto payment (fake provider)', () => {
+      const pay = async (
+        invoice: Json,
+        txid: string,
+        value: string,
+        signature?: string,
+      ): Promise<LightMyRequestResponse> => {
+        const query = new URLSearchParams({
+          invoice: String(invoice['id']),
+          coin: String(invoice['method']),
+          txid_in: txid,
+          address_in: String(invoice['address']),
+          value_coin: value,
+        }).toString();
+        return call('GET', `/api/v1/payments/crypto/callback?${query}`, {
+          headers: {
+            'x-paygate-signature': signature ?? signFakeCallback(TEST_WEBHOOK_SECRET, query),
+          },
+        });
+      };
+
+      it('methods → invoice (price / 0.99 + fee) → two transactions → PAID with a key', async () => {
+        const methods = (await call('GET', '/api/v1/payments/crypto-methods')).json<Json[]>();
+        expect(methods.map((m) => m['id'])).toEqual([
+          'trc20_usdt',
+          'bep20_usdt',
+          'polygon_usdt',
+          'ton_usdt',
+        ]);
+        expect(methods[0]).toEqual({ id: 'trc20_usdt', network: 'TRC20', token: 'USDT' });
+
+        const order = body(
+          await call('POST', '/api/v1/orders', {
+            token,
+            body: { planId: 'ready-monthly' },
+            headers: { 'idempotency-key': randomUUID() },
+          }),
+        );
+        const url = `/api/v1/orders/${String(order['id'])}/crypto`;
+        const created = await call('POST', url, { token, body: { method: 'polygon_usdt' } });
+        expect(created.statusCode).toBe(201);
+        const invoice = body(created);
+        expect(invoice).toMatchObject({
+          method: 'polygon_usdt',
+          amount: '16.18',
+          orderId: order['id'],
+        });
+        const again = await call('POST', url, { token, body: { method: 'polygon_usdt' } });
+        expect([again.statusCode, body(again)['id']]).toEqual([200, invoice['id']]);
+
+        const first = await pay(invoice, 'tx-a', '10');
+        expect([first.statusCode, first.body]).toEqual([200, 'ok']);
+        expect(
+          body(await call('GET', `/api/v1/orders/${String(order['id'])}`, { token }))['status'],
+        ).toBe('PENDING');
+        await pay(invoice, 'tx-b', '6.18');
+        await pay(invoice, 'tx-b', '6.18'); // the provider repeats until "ok": credited once
+        const paidOrder = body(
+          await call('GET', `/api/v1/orders/${String(order['id'])}`, { token }),
+        );
+        expect(paidOrder['status']).toBe('PAID');
+        expect(String(paidOrder['licenseKey'])).toMatch(/^RE-/);
+      });
+
+      it('forged callback → 403; unknown method → 409; a foreign order → 404', async () => {
+        const order = body(
+          await call('POST', '/api/v1/orders', {
+            token,
+            body: { planId: 'engine-monthly' },
+            headers: { 'idempotency-key': randomUUID() },
+          }),
+        );
+        const url = `/api/v1/orders/${String(order['id'])}/crypto`;
+        const invoice = body(await call('POST', url, { token, body: { method: 'trc20_usdt' } }));
+        expect((await pay(invoice, 'tx-x', '11.13', 'forged')).statusCode).toBe(403);
+        expect(code(await call('POST', url, { token, body: { method: 'erc20_usdt' } }))).toBe(
+          'PAYMENT_METHOD_UNAVAILABLE',
+        );
+        expect(
+          code(await call('POST', url, { token: adminToken, body: { method: 'trc20_usdt' } })),
+        ).toBe('NOT_FOUND');
       });
     });
 

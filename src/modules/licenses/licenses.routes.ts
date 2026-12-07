@@ -2,11 +2,13 @@ import type { FastifyPluginAsync } from 'fastify';
 import {
   AdminListQuery,
   AdminUsersQuery,
+  CryptoInvoiceBody,
   CreateOrderBody,
   IdempotencyKeyHeader,
   IdParams,
   IssueLicenseBody,
   toAdminUserDto,
+  toCryptoInvoiceDto,
   toLicenseDto,
   toOrderDto,
   toPlanDto,
@@ -29,6 +31,38 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
     app.get('/orders/:id', async (request) => {
       const { id } = IdParams.parse(request.params);
       return toOrderDto(await licenses.getOrder(id));
+    });
+
+    app.get('/payments/crypto-methods', async () =>
+      licenses.cryptoMethods().map((id) => {
+        const [network = '', token = ''] = id.split('_');
+        return { id, network: network.toUpperCase(), token: token.toUpperCase() };
+      }),
+    );
+
+    app.post('/orders/:id/crypto', async (request, reply) => {
+      const { id } = IdParams.parse(request.params);
+      const { method } = CryptoInvoiceBody.parse(request.body);
+      const { invoice, created } = await licenses.createCryptoInvoice(id, method);
+      return reply.code(created ? 201 : 200).send(toCryptoInvoiceDto(invoice));
+    });
+
+    // Provider callback (GET with query parameters). The signature covers the raw query string,
+    // so it is taken from the request line as received, never rebuilt from parsed parameters.
+    app.get('/payments/crypto/callback', async (request, reply) => {
+      const url = request.raw.url ?? '';
+      const mark = url.indexOf('?');
+      const header = (name: string): string | undefined => {
+        const value = request.headers[name];
+        return Array.isArray(value) ? value[0] : value;
+      };
+      await licenses.handleCryptoCallback({
+        rawQuery: mark === -1 ? '' : url.slice(mark + 1),
+        signature: header('x-paygate-signature'),
+        keyId: header('x-paygate-key-id'),
+      });
+      // Any answer but "ok" makes the provider repeat the callback.
+      return reply.type('text/plain').send('ok');
     });
 
     app.post('/payments/webhook', async (request) => {

@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import {
+  createFakePaymentProvider,
+  fakeAddress,
+  signFakeCallback,
+} from '../../../src/modules/licenses/licenses.payments.fake.js';
+import { createDisabledPaymentProvider } from '../../../src/modules/licenses/licenses.payments.none.js';
 import { createMemoryLicensesRepository } from '../../../src/modules/licenses/licenses.repository.memory.js';
 import {
   createLicensesService,
+  grossUpCents,
   type LicensesService,
 } from '../../../src/modules/licenses/licenses.service.js';
 import { createContext, type AuthUser } from '../../../src/shared/context.js';
@@ -31,6 +38,7 @@ describe('licenses.service', () => {
     svc = createLicensesService({
       repo: createMemoryLicensesRepository(store),
       webhookSecret: SECRET,
+      payments: createFakePaymentProvider(SECRET),
     });
     alice = asUser(seedUser(store));
     bob = asUser(seedUser(store));
@@ -360,6 +368,162 @@ describe('licenses.service', () => {
       const ghost = '00000000-0000-4000-8000-000000000000';
       expect(await codeOf(runAs(admin, () => svc.adminBan(ghost)))).toBe('NOT_FOUND');
       expect(await codeOf(runAs(admin, () => svc.adminResetHwid(ghost)))).toBe('NOT_FOUND');
+    });
+  });
+
+  describe('crypto payments (fake provider)', () => {
+    /** Signed callback the provider would send for a transaction to the invoice address. */
+    const callback = (
+      invoice: { id: string; method: string; address: string },
+      txid: string,
+      valueCoin: string,
+      extra: Record<string, string> = {},
+    ): ReturnType<LicensesService['handleCryptoCallback']> => {
+      const params = new URLSearchParams({
+        invoice: invoice.id,
+        coin: invoice.method,
+        txid_in: txid,
+        address_in: invoice.address,
+        value_coin: valueCoin,
+        ...extra,
+      }).toString();
+      return runAs(null, () =>
+        svc.handleCryptoCallback({
+          rawQuery: params,
+          signature: signFakeCallback(SECRET, params),
+          keyId: undefined,
+        }),
+      );
+    };
+    const invoiceFor = async (
+      planId = 'engine-monthly',
+      method = 'trc20_usdt',
+    ): Promise<{
+      id: string;
+      method: string;
+      address: string;
+      amountDue: string;
+      orderId: string;
+    }> => {
+      const { order: o } = await order(alice, planId, `idem-${planId}-${method}`);
+      const { invoice } = await runAs(alice, () => svc.createCryptoInvoice(o.id, method));
+      return { ...invoice, address: invoice.addressIn };
+    };
+
+    it('grossUpCents: the buyer pays the provider share on top, rounded up to a cent', () => {
+      expect(grossUpCents(1100, 0.01)).toBe(1112); // 11 / 0.99 = 11.1111…
+      expect(grossUpCents(1600, 0.01)).toBe(1617);
+      expect(grossUpCents(990, 0.01)).toBe(1000); // exact: no extra cent from float noise
+      expect(grossUpCents(1100, 0.05)).toBe(1158);
+    });
+
+    it('invoice: price / 0.99 + network fee; one per order and network, a second network gets its own', async () => {
+      const { order: o } = await order(alice, 'engine-monthly');
+      const first = await runAs(alice, () => svc.createCryptoInvoice(o.id, 'trc20_usdt'));
+      expect(first.created).toBe(true);
+      expect(first.invoice).toMatchObject({
+        orderId: o.id,
+        method: 'trc20_usdt',
+        amountDue: '11.13', // 11.12 + 1 cent fake network fee
+        addressIn: fakeAddress(first.invoice.id),
+      });
+      const again = await runAs(alice, () => svc.createCryptoInvoice(o.id, 'trc20_usdt'));
+      expect(again).toEqual({ invoice: first.invoice, created: false });
+      const ton = await runAs(alice, () => svc.createCryptoInvoice(o.id, 'ton_usdt'));
+      expect(ton.invoice.id).not.toBe(first.invoice.id);
+      expect(store.cryptoInvoices.size).toBe(2);
+    });
+
+    it("invoice guards: unknown method, someone else's order, paid order, anonymous", async () => {
+      const { order: o } = await order(alice);
+      expect(await codeOf(runAs(alice, () => svc.createCryptoInvoice(o.id, 'erc20_usdt')))).toBe(
+        'PAYMENT_METHOD_UNAVAILABLE',
+      );
+      expect(await codeOf(runAs(bob, () => svc.createCryptoInvoice(o.id, 'trc20_usdt')))).toBe(
+        'NOT_FOUND',
+      );
+      expect(await codeOf(runAs(null, () => svc.createCryptoInvoice(o.id, 'trc20_usdt')))).toBe(
+        'UNAUTHENTICATED',
+      );
+      await pay(o.id);
+      expect(await codeOf(runAs(alice, () => svc.createCryptoInvoice(o.id, 'trc20_usdt')))).toBe(
+        'ORDER_NOT_PAYABLE',
+      );
+      expect(store.cryptoInvoices.size).toBe(0);
+    });
+
+    it('two partial transactions add up: PARTIAL, then PAID with one key of the plan tier', async () => {
+      const inv = await invoiceFor('ready-monthly'); // 16 / 0.99 = 16.17 + 0.01
+      expect(inv.amountDue).toBe('16.18');
+      expect(await callback(inv, 'tx-1', '10')).toBe('PARTIAL');
+      expect(store.orders.get(inv.orderId)?.status).toBe('PENDING');
+      expect(await callback(inv, 'tx-2', '6.18')).toBe('PAID');
+      const licenses = [...store.licenses.values()].filter((l) => l.orderId === inv.orderId);
+      expect(licenses).toHaveLength(1);
+      expect(licenses[0]?.key).toMatch(/^RE-/);
+    });
+
+    it('98 % of the amount due is enough; less stays PARTIAL', async () => {
+      const inv = await invoiceFor(); // 11.13 → threshold 10.9074
+      expect(await callback(inv, 'tx-short', '10.90')).toBe('PARTIAL');
+      expect(await callback(inv, 'tx-rest', '0.0074')).toBe('PAID');
+    });
+
+    it('a repeated callback is credited once; money after PAID is LATE (refund by hand)', async () => {
+      const inv = await invoiceFor();
+      expect(await callback(inv, 'tx-1', '11.13')).toBe('PAID');
+      expect(await callback(inv, 'tx-1', '11.13')).toBe('DUPLICATE');
+      expect(await callback(inv, 'tx-2', '11.13')).toBe('LATE');
+      expect([...store.licenses.values()].filter((l) => l.orderId === inv.orderId)).toHaveLength(1);
+    });
+
+    it('forged signature → FORBIDDEN; pending → no credit; other coin or address → IGNORED', async () => {
+      const inv = await invoiceFor();
+      const forged = runAs(null, () =>
+        svc.handleCryptoCallback({
+          rawQuery: `invoice=${inv.id}`,
+          signature: 'bad',
+          keyId: undefined,
+        }),
+      );
+      expect(await codeOf(forged)).toBe('FORBIDDEN');
+      expect(await callback(inv, 'tx-p', '11.13', { pending: '1' })).toBe('PENDING');
+      expect(await callback({ ...inv, method: 'bep20_usdt' }, 'tx-c', '11.13')).toBe('IGNORED');
+      expect(await callback({ ...inv, address: 'FAKE-other' }, 'tx-a', '11.13')).toBe('IGNORED');
+      expect(store.cryptoReceipts.size).toBe(0);
+      expect(store.orders.get(inv.orderId)?.status).toBe('PENDING');
+    });
+  });
+
+  describe('payments switched off (PAYMENTS_PROVIDER=none)', () => {
+    beforeEach(() => {
+      svc = createLicensesService({
+        repo: createMemoryLicensesRepository(store),
+        webhookSecret: SECRET,
+        payments: createDisabledPaymentProvider(),
+      });
+    });
+
+    it('offers no network, creates no invoice, credits no callback', async () => {
+      expect(svc.cryptoMethods()).toEqual([]);
+      const { order: o } = await order(alice);
+      expect(await codeOf(runAs(alice, () => svc.createCryptoInvoice(o.id, 'trc20_usdt')))).toBe(
+        'PAYMENT_METHOD_UNAVAILABLE',
+      );
+      const params = `invoice=${o.id}&coin=trc20_usdt&txid_in=tx&address_in=a&value_coin=99`;
+      expect(
+        await codeOf(
+          runAs(null, () =>
+            svc.handleCryptoCallback({
+              rawQuery: params,
+              signature: signFakeCallback(SECRET, params),
+              keyId: undefined,
+            }),
+          ),
+        ),
+      ).toBe('FORBIDDEN');
+      expect(store.cryptoInvoices.size).toBe(0);
+      expect(store.orders.get(o.id)?.status).toBe('PENDING');
     });
   });
 });

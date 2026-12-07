@@ -1,5 +1,7 @@
 import type {
   ConfigRow,
+  CryptoInvoiceRow,
+  CryptoReceiptRow,
   LicenseRow,
   LicenseTier,
   LoginChallengeRow,
@@ -24,6 +26,9 @@ export interface MemoryStore {
   paymentEvents: Map<string, PaymentEventRow>;
   licenses: Map<string, LicenseRow>;
   configs: Map<string, ConfigRow>;
+  cryptoInvoices: Map<string, CryptoInvoiceRow>;
+  /** Keyed by `${invoiceId}:${txid}` — the primary key of crypto_receipts. */
+  cryptoReceipts: Map<string, CryptoReceiptRow>;
 }
 
 /**
@@ -73,5 +78,7 @@ export function createMemoryStore(): MemoryStore {
     paymentEvents: new Map(),
     licenses: new Map(),
     configs: new Map(),
+    cryptoInvoices: new Map(),
+    cryptoReceipts: new Map(),
   };
 }

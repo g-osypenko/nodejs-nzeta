@@ -114,6 +114,16 @@ describe('config (env validation, fail fast)', () => {
     ).toThrow(/DEV_LOGIN_CODE is not allowed when NODE_ENV=production/);
   });
 
+  it('PAYMENTS_PROVIDER: fake by default, refused in production; none is allowed there', () => {
+    const mem = { ...base, DATA_SOURCE: 'memory' };
+    expect(loadConfig(mem).payments).toEqual({ provider: 'fake', paygate: null });
+    expect(() => loadConfig({ ...mem, NODE_ENV: 'production' })).toThrow(
+      /PAYMENTS_PROVIDER=fake shows buyers fake addresses/,
+    );
+    const none = loadConfig({ ...mem, NODE_ENV: 'production', PAYMENTS_PROVIDER: 'none' });
+    expect(none.payments).toEqual({ provider: 'none', paygate: null });
+  });
+
   it('parses numbers and booleans from strings', () => {
     const c = loadConfig({ ...base, DATA_SOURCE: 'memory', PORT: '8080', DEBUG_HEADERS: 'true' });
     expect(c.port).toBe(8080);

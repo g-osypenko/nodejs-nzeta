@@ -28,12 +28,50 @@ const EnvSchema = z
       .string()
       .regex(/^\d{6,8}$/, 'DEV_LOGIN_CODE must be 6-8 digits')
       .optional(),
+    // Crypto payments (docs/product/payments.md): fake = development addresses, never in production;
+    // none = no way to pay (a production image before PayGate is configured).
+    PAYMENTS_PROVIDER: z.enum(['fake', 'paygate', 'none']).default('fake'),
+    PAYGATE_API_DOMAIN: z.string().min(1).optional(),
+    PAYGATE_CALLBACK_URL: z.url().optional(),
+    PAYGATE_CALLBACK_SECRET: z
+      .string()
+      .min(32, 'PAYGATE_CALLBACK_SECRET must be at least 32 chars')
+      .optional(),
+    PAYGATE_WALLET_EVM: z
+      .string()
+      .regex(/^0x[0-9a-fA-F]{40}$/, 'EVM address 0x… expected')
+      .optional(),
+    PAYGATE_WALLET_TRON: z
+      .string()
+      .regex(/^T[1-9A-HJ-NP-Za-km-z]{33}$/, 'TRON address T… expected')
+      .optional(),
+    PAYGATE_WALLET_TON: z.string().min(48).max(67).optional(),
     NODE_ENV: z.string().optional(),
   })
   .refine((env) => env.DATA_SOURCE === 'memory' || env.DATABASE_URL !== undefined, {
     message: 'DATABASE_URL is required when DATA_SOURCE=postgres',
     path: ['DATABASE_URL'],
   })
+  .refine((env) => env.PAYMENTS_PROVIDER !== 'fake' || env.NODE_ENV !== 'production', {
+    message:
+      'PAYMENTS_PROVIDER=fake shows buyers fake addresses: not allowed when NODE_ENV=production',
+    path: ['PAYMENTS_PROVIDER'],
+  })
+  .refine(
+    (env) =>
+      env.PAYMENTS_PROVIDER !== 'paygate' ||
+      (env.PAYGATE_API_DOMAIN !== undefined &&
+        env.PAYGATE_CALLBACK_URL !== undefined &&
+        env.PAYGATE_CALLBACK_SECRET !== undefined &&
+        [env.PAYGATE_WALLET_EVM, env.PAYGATE_WALLET_TRON, env.PAYGATE_WALLET_TON].some(
+          (w) => w !== undefined,
+        )),
+    {
+      message:
+        'PAYMENTS_PROVIDER=paygate needs PAYGATE_API_DOMAIN, PAYGATE_CALLBACK_URL, PAYGATE_CALLBACK_SECRET and at least one PAYGATE_WALLET_*',
+      path: ['PAYMENTS_PROVIDER'],
+    },
+  )
   // A fixed sign-in code is a skeleton key: it must never reach a production process.
   .refine((env) => env.DEV_LOGIN_CODE === undefined || env.NODE_ENV !== 'production', {
     message: 'DEV_LOGIN_CODE is not allowed when NODE_ENV=production',
@@ -70,6 +108,16 @@ export interface AppConfig {
   loginCodeTtlMinutes: number;
   /** Development only: the fixed value of every sign-in code; `null` = random codes. */
   devLoginCode: string | null;
+  /** Crypto payment provider; `paygate` is set only for PayGate. */
+  payments: {
+    provider: 'fake' | 'paygate' | 'none';
+    paygate: {
+      apiDomain: string;
+      callbackUrl: string;
+      callbackSecret: string;
+      wallets: { evm?: string; tron?: string; ton?: string };
+    } | null;
+  };
 }
 
 /** Validates the environment once at startup; an invalid env fails the process immediately. */
@@ -99,5 +147,24 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     mailer: e.MAILER,
     loginCodeTtlMinutes: e.LOGIN_CODE_TTL_MINUTES,
     devLoginCode: e.DEV_LOGIN_CODE ?? null,
+    payments: {
+      provider: e.PAYMENTS_PROVIDER,
+      paygate:
+        e.PAYMENTS_PROVIDER === 'paygate' &&
+        e.PAYGATE_API_DOMAIN !== undefined &&
+        e.PAYGATE_CALLBACK_URL !== undefined &&
+        e.PAYGATE_CALLBACK_SECRET !== undefined
+          ? {
+              apiDomain: e.PAYGATE_API_DOMAIN,
+              callbackUrl: e.PAYGATE_CALLBACK_URL,
+              callbackSecret: e.PAYGATE_CALLBACK_SECRET,
+              wallets: {
+                ...(e.PAYGATE_WALLET_EVM === undefined ? {} : { evm: e.PAYGATE_WALLET_EVM }),
+                ...(e.PAYGATE_WALLET_TRON === undefined ? {} : { tron: e.PAYGATE_WALLET_TRON }),
+                ...(e.PAYGATE_WALLET_TON === undefined ? {} : { ton: e.PAYGATE_WALLET_TON }),
+              },
+            }
+          : null,
+    },
   };
 }

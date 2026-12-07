@@ -1,15 +1,29 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   adoptProcessId,
   currentProcessId,
   requireRole,
   requireUser,
 } from '../../shared/context.js';
-import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type {
+  CryptoInvoiceRow,
+  LicenseRow,
+  LicenseTier,
+  OrderRow,
+  PlanRow,
+} from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
 import { generateLicenseKey } from '../../shared/license-key.js';
 import { logger } from '../../shared/logger.js';
+import { centsToDecimal } from '../../shared/money.js';
+import {
+  isCryptoMethod,
+  type CryptoMethod,
+  type PaymentProvider,
+  type RawCallback,
+} from './licenses.payments.js';
 import type {
+  CryptoReceiptOutcome,
   LicenseFilter,
   LicensesRepository,
   LicenseWithOwner,
@@ -29,6 +43,15 @@ export interface LicensesService {
   getOrder(id: string): Promise<OrderWithLicense>;
   handleWebhook(secret: string, event: WebhookEvent): Promise<PaymentOutcome>;
   myLicenses(): Promise<LicenseRow[]>;
+  /** Crypto networks the buyer can choose from. */
+  cryptoMethods(): readonly CryptoMethod[];
+  /** Deposit address and exact amount for paying one's own PENDING order on one network. */
+  createCryptoInvoice(
+    orderId: string,
+    method: string,
+  ): Promise<{ invoice: CryptoInvoiceRow; created: boolean }>;
+  /** Provider callback: credits a verified payment; the result kind goes to the log. */
+  handleCryptoCallback(callback: RawCallback): Promise<CryptoCallbackResult>;
   adminList(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
   adminUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
   adminIssue(input: {
@@ -43,6 +66,22 @@ export interface LicensesService {
 export interface LicensesServiceDeps {
   repo: LicensesRepository;
   webhookSecret: string;
+  payments: PaymentProvider;
+}
+
+export type CryptoCallbackResult =
+  CryptoReceiptOutcome['kind'] | 'PENDING' | 'UNKNOWN_INVOICE' | 'IGNORED';
+
+/**
+ * A crypto order is paid once the receipts reach 98 % of the amount due (the SDK's rule): the buyer
+ * already pays the fees on top, the margin absorbs rounding by wallets and exchanges.
+ */
+export const CRYPTO_MIN_PAID_RATIO = 0.98;
+
+/** Price grossed up so that after the provider keeps `feeRate` the full price remains, in cents. */
+export function grossUpCents(priceCents: number, feeRate: number): number {
+  const keepBp = 10_000 - Math.round(feeRate * 10_000);
+  return Math.ceil((priceCents * 10_000) / keepBp - 1e-9);
 }
 
 function secretMatches(given: string, expected: string): boolean {
@@ -54,6 +93,7 @@ function secretMatches(given: string, expected: string): boolean {
 export function createLicensesService({
   repo,
   webhookSecret,
+  payments,
 }: LicensesServiceDeps): LicensesService {
   const service: LicensesService = {
     async listPlans() {
@@ -113,6 +153,103 @@ export function createLicensesService({
 
     async myLicenses() {
       return repo.listUserLicenses(requireUser().id);
+    },
+
+    cryptoMethods() {
+      return payments.cryptoMethods();
+    },
+
+    async createCryptoInvoice(orderId, method) {
+      const user = requireUser();
+      if (!isCryptoMethod(method) || !payments.cryptoMethods().includes(method)) {
+        throw new AppError(
+          'PAYMENT_METHOD_UNAVAILABLE',
+          `Payment method ${method} is not accepted`,
+        );
+      }
+      const order = await repo.findOrder(orderId);
+      // Someone else's order is reported as missing, as in getOrder.
+      if (!order || order.userId !== user.id) throw notFound('Order');
+      if (order.status !== 'PENDING') {
+        throw new AppError('ORDER_NOT_PAYABLE', `Order is already ${order.status}`);
+      }
+      adoptProcessId(order.processId);
+
+      const existing = await repo.findCryptoInvoice(order.id, method);
+      if (existing) return { invoice: existing, created: false };
+
+      // The id is chosen here: the provider's callback URL must carry it before the row exists.
+      const id = randomUUID();
+      const deposit = await payments.createDeposit(id, method);
+      const dueCents =
+        grossUpCents(order.amountCents, payments.cryptoFeeRate) + deposit.networkFeeCents;
+      const invoice = await repo.createCryptoInvoice({
+        id,
+        orderId: order.id,
+        method,
+        amountDue: centsToDecimal(dueCents),
+        addressIn: deposit.addressIn,
+        ipnToken: deposit.ipnToken,
+      });
+      logger.info({ orderId: order.id, method, amountDue: invoice.amountDue }, 'crypto invoice');
+      return { invoice, created: invoice.id === id };
+    },
+
+    async handleCryptoCallback(callback) {
+      const verdict = await payments.verifyCallback(callback);
+      if (verdict.kind === 'REJECTED') {
+        logger.warn({ reason: verdict.reason }, 'crypto callback rejected');
+        throw new AppError('FORBIDDEN', 'Callback rejected');
+      }
+      if (verdict.kind === 'PENDING') return 'PENDING';
+
+      const invoice = await repo.findCryptoInvoiceById(verdict.invoiceId);
+      if (!invoice) {
+        // Signed by the provider with our token, yet unknown: acknowledge so it is not retried forever.
+        logger.error(
+          { invoiceId: verdict.invoiceId, txid: verdict.txid },
+          'crypto callback for an unknown invoice',
+        );
+        return 'UNKNOWN_INVOICE';
+      }
+      const order = await repo.findOrder(invoice.orderId);
+      if (order) adoptProcessId(order.processId);
+      const sameAddress = verdict.addressIn.toLowerCase() === invoice.addressIn.toLowerCase();
+      if (verdict.coin !== invoice.method || !sameAddress) {
+        logger.warn(
+          { invoiceId: invoice.id, coin: verdict.coin, method: invoice.method, sameAddress },
+          'crypto callback does not match the invoice',
+        );
+        return 'IGNORED';
+      }
+
+      const outcome = await repo.recordCryptoReceipt({
+        invoiceId: invoice.id,
+        txid: verdict.txid,
+        valueCoin: verdict.valueCoin,
+        minPaidRatio: CRYPTO_MIN_PAID_RATIO,
+        generateKey: generateLicenseKey,
+      });
+      const log = {
+        orderId: invoice.orderId,
+        invoiceId: invoice.id,
+        txid: verdict.txid,
+        outcome: outcome.kind,
+      };
+      if (outcome.kind === 'LATE') {
+        logger.warn(
+          { ...log, orderStatus: outcome.orderStatus, valueCoin: verdict.valueCoin },
+          'crypto payment for a closed order: refund by hand',
+        );
+      } else if (outcome.kind === 'PARTIAL') {
+        logger.info(
+          { ...log, received: outcome.received, due: outcome.due },
+          'crypto payment is short',
+        );
+      } else {
+        logger.info(log, 'crypto payment applied');
+      }
+      return outcome.kind;
     },
 
     async adminList(filter) {

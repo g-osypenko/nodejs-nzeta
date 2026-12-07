@@ -416,6 +416,34 @@ a {
   box-shadow: none;
 }
 
+/* --- crypto payment on the order page ------------------------------------------------------- */
+
+.invoice {
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.invoice .amount {
+  font-size: 1.3rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice code.key {
+  word-break: break-all;
+}
+
+.warning {
+  color: var(--warn);
+}
+
+.button.small {
+  padding: 4px 12px;
+  font-size: 0.85rem;
+}
+
 /* --- reveal on scroll --------------------------------------------------------------------- */
 
 .reveal {

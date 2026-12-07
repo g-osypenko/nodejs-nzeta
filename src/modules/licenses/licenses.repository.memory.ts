@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { MemoryStore } from '../../shared/db/memory-store.js';
 import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import { fromMicros, normalizeDecimal, toMicros } from '../../shared/money.js';
 import { AppError, notFound } from '../../shared/errors.js';
 import type { LicensesRepository } from './licenses.repository.js';
 
@@ -112,6 +113,78 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         generateKey,
       );
       store.orders.set(orderId, { ...order, status: 'PAID', paidAt: new Date() });
+      return { kind: 'PAID', licenseKey: license.key };
+    },
+
+    async findCryptoInvoice(orderId, method) {
+      return (
+        [...store.cryptoInvoices.values()].find(
+          (i) => i.orderId === orderId && i.method === method,
+        ) ?? null
+      );
+    },
+
+    async findCryptoInvoiceById(id) {
+      return store.cryptoInvoices.get(id) ?? null;
+    },
+
+    async createCryptoInvoice(invoice) {
+      // Same FK and UNIQUE (order_id, method) as migrations/004.
+      if (!store.orders.has(invoice.orderId)) throw notFound('Order');
+      const existing = await repository.findCryptoInvoice(invoice.orderId, invoice.method);
+      if (existing) return existing;
+      const row = {
+        ...invoice,
+        amountDue: normalizeDecimal(invoice.amountDue),
+        createdAt: new Date(),
+      };
+      store.cryptoInvoices.set(row.id, row);
+      return row;
+    },
+
+    async recordCryptoReceipt({ invoiceId, txid, valueCoin, minPaidRatio, generateKey }) {
+      const invoice = store.cryptoInvoices.get(invoiceId);
+      if (!invoice) throw notFound('Invoice');
+      const order = store.orders.get(invoice.orderId);
+      if (!order) throw notFound('Order');
+      const receiptKey = `${invoiceId}:${txid}`;
+      if (store.cryptoReceipts.has(receiptKey)) return { kind: 'DUPLICATE' };
+      store.cryptoReceipts.set(receiptKey, {
+        invoiceId,
+        txid,
+        valueCoin: normalizeDecimal(valueCoin),
+        receivedAt: new Date(),
+      });
+      if (order.status !== 'PENDING') return { kind: 'LATE', orderStatus: order.status };
+
+      const received = [...store.cryptoReceipts.values()]
+        .filter((r) => r.invoiceId === invoiceId)
+        .reduce((total, r) => total + toMicros(r.valueCoin), 0n);
+      // amountDue × ratio in micro-units; the ratio has at most 6 decimals, like numeric(20,6).
+      const ratioMicros = BigInt(Math.round(minPaidRatio * 1_000_000));
+      const needed = (toMicros(invoice.amountDue) * ratioMicros) / 1_000_000n;
+      if (received < needed) {
+        return { kind: 'PARTIAL', received: fromMicros(received), due: invoice.amountDue };
+      }
+      const plan = store.plans.get(order.planId);
+      if (!plan) throw notFound('Plan');
+      if (plan.durationDays === null) {
+        throw new Error(`plan ${plan.id} has no term: lifetime licenses are not issued yet`);
+      }
+      store.paymentEvents.set(`crypto:${receiptKey}`, {
+        eventId: `crypto:${receiptKey}`,
+        orderId: order.id,
+        result: 'SUCCEEDED',
+        receivedAt: new Date(),
+      });
+      const license = insertLicense(
+        order.userId,
+        order.id,
+        plan.tier,
+        plan.durationDays,
+        generateKey,
+      );
+      store.orders.set(order.id, { ...order, status: 'PAID', paidAt: new Date() });
       return { kind: 'PAID', licenseKey: license.key };
     },
 

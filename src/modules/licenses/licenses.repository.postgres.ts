@@ -1,8 +1,15 @@
 import type { TransactionSql } from 'postgres';
 import type { Db } from '../../shared/db/client.js';
 import { withRetry } from '../../shared/db/retry.js';
-import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type {
+  CryptoInvoiceRow,
+  LicenseRow,
+  LicenseTier,
+  OrderRow,
+  PlanRow,
+} from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
+import { normalizeDecimal } from '../../shared/money.js';
 import type {
   LicensesRepository,
   LicenseWithOwner,
@@ -11,6 +18,15 @@ import type {
 } from './licenses.repository.js';
 
 const MAX_KEY_ATTEMPTS = 5;
+
+/** An order locked for payment, with what its plan gives. */
+type PayableOrder = OrderRow & { durationDays: number | null; tier: LicenseTier };
+
+/** numeric(20,6) comes back as "11.130000"; both data sources answer "11.13". */
+const invoiceOut = (row: CryptoInvoiceRow): CryptoInvoiceRow => ({
+  ...row,
+  amountDue: normalizeDecimal(row.amountDue),
+});
 
 export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
   /**
@@ -34,6 +50,28 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       if (row) return row;
     }
     throw new Error(`could not generate a unique license key in ${MAX_KEY_ATTEMPTS} attempts`);
+  }
+
+  /** Closes a locked PENDING order and issues its one license; returns the key. */
+  async function payOrder(
+    tx: TransactionSql,
+    order: PayableOrder,
+    generateKey: (tier: LicenseTier) => string,
+  ): Promise<string> {
+    if (order.durationDays === null) {
+      // createOrder only accepts ON_SALE plans, and a lifetime plan is not sold yet.
+      throw new Error(`plan ${order.planId} has no term: lifetime licenses are not issued yet`);
+    }
+    await tx`UPDATE orders SET status = 'PAID', paid_at = now() WHERE id = ${order.id}`;
+    const license = await insertLicense(
+      tx,
+      order.userId,
+      order.id,
+      order.tier,
+      order.durationDays,
+      generateKey,
+    );
+    return license.key;
   }
 
   const repository: LicensesRepository = {
@@ -80,9 +118,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       // so re-running it after a transient failure is safe.
       return withRetry('applyPayment', () =>
         sql.begin(async (tx) => {
-          const [order] = await tx<
-            (OrderRow & { durationDays: number | null; tier: LicenseTier })[]
-          >`
+          const [order] = await tx<PayableOrder[]>`
             SELECT o.*, p.duration_days, p.tier
             FROM orders o JOIN plans p ON p.id = o.plan_id
             WHERE o.id = ${orderId}
@@ -103,22 +139,81 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
             await tx`UPDATE orders SET status = 'FAILED' WHERE id = ${orderId}`;
             return { kind: 'FAILED' as const };
           }
-          if (order.durationDays === null) {
-            // createOrder only accepts ON_SALE plans, and a lifetime plan is not sold yet.
-            throw new Error(
-              `plan ${order.planId} has no term: lifetime licenses are not issued yet`,
-            );
+          return { kind: 'PAID' as const, licenseKey: await payOrder(tx, order, generateKey) };
+        }),
+      );
+    },
+
+    async findCryptoInvoice(orderId, method) {
+      const [row] = await sql<CryptoInvoiceRow[]>`
+        SELECT * FROM crypto_invoices WHERE order_id = ${orderId} AND method = ${method}`;
+      return row ? invoiceOut(row) : null;
+    },
+
+    async findCryptoInvoiceById(id) {
+      const [row] = await sql<CryptoInvoiceRow[]>`SELECT * FROM crypto_invoices WHERE id = ${id}`;
+      return row ? invoiceOut(row) : null;
+    },
+
+    async createCryptoInvoice(invoice) {
+      return sql.begin(async (tx) => {
+        // FK check up front instead of 23503 reaching the client as 500 (spec.md §4.10).
+        const [order] = await tx`SELECT 1 FROM orders WHERE id = ${invoice.orderId} FOR KEY SHARE`;
+        if (!order) throw notFound('Order');
+        const [inserted] = await tx<CryptoInvoiceRow[]>`
+          INSERT INTO crypto_invoices (id, order_id, method, amount_due, address_in, ipn_token)
+          VALUES (${invoice.id}, ${invoice.orderId}, ${invoice.method}, ${invoice.amountDue},
+                  ${invoice.addressIn}, ${invoice.ipnToken})
+          ON CONFLICT (order_id, method) DO NOTHING
+          RETURNING *`;
+        if (inserted) return invoiceOut(inserted);
+        const [existing] = await tx<CryptoInvoiceRow[]>`
+          SELECT * FROM crypto_invoices
+          WHERE order_id = ${invoice.orderId} AND method = ${invoice.method}`;
+        if (!existing) throw new Error('crypto invoice vanished after conflict');
+        return invoiceOut(existing);
+      });
+    },
+
+    recordCryptoReceipt({ invoiceId, txid, valueCoin, minPaidRatio, generateKey }) {
+      // Idempotent as a whole (receipt PK, order row lock), so a retry after a transient error is safe.
+      return withRetry('recordCryptoReceipt', () =>
+        sql.begin(async (tx) => {
+          const [order] = await tx<(PayableOrder & { amountDue: string })[]>`
+            SELECT o.*, p.duration_days, p.tier, i.amount_due
+            FROM crypto_invoices i
+            JOIN orders o ON o.id = i.order_id
+            JOIN plans p ON p.id = o.plan_id
+            WHERE i.id = ${invoiceId}
+            FOR UPDATE OF o`;
+          if (!order) throw notFound('Invoice');
+
+          const [receipt] = await tx`
+            INSERT INTO crypto_receipts (invoice_id, txid, value_coin)
+            VALUES (${invoiceId}, ${txid}, ${valueCoin})
+            ON CONFLICT (invoice_id, txid) DO NOTHING
+            RETURNING txid`;
+          if (!receipt) return { kind: 'DUPLICATE' as const };
+          if (order.status !== 'PENDING') {
+            return { kind: 'LATE' as const, orderStatus: order.status };
           }
-          await tx`UPDATE orders SET status = 'PAID', paid_at = now() WHERE id = ${orderId}`;
-          const license = await insertLicense(
-            tx,
-            order.userId,
-            order.id,
-            order.tier,
-            order.durationDays,
-            generateKey,
-          );
-          return { kind: 'PAID' as const, licenseKey: license.key };
+
+          const [sum] = await tx<{ received: string; covered: boolean }[]>`
+            SELECT coalesce(sum(value_coin), 0)::text AS received,
+                   coalesce(sum(value_coin), 0) >= ${order.amountDue}::numeric * ${minPaidRatio}::numeric
+                     AS covered
+            FROM crypto_receipts WHERE invoice_id = ${invoiceId}`;
+          if (!sum?.covered) {
+            return {
+              kind: 'PARTIAL' as const,
+              received: normalizeDecimal(sum?.received ?? '0'),
+              due: normalizeDecimal(order.amountDue),
+            };
+          }
+          await tx`
+            INSERT INTO payment_events (event_id, order_id, result)
+            VALUES (${`crypto:${invoiceId}:${txid}`}, ${order.id}, 'SUCCEEDED')`;
+          return { kind: 'PAID' as const, licenseKey: await payOrder(tx, order, generateKey) };
         }),
       );
     },
