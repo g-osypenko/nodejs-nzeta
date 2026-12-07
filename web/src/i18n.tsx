@@ -40,6 +40,10 @@ const uk = {
   showcase: {
     soon: 'Відео з роботою програми — незабаром',
   },
+  menu: {
+    title: 'Інтерактивне меню',
+    soon: 'Тут з’явиться інтерактивне меню — незабаром',
+  },
   plans: {
     title: 'Тарифи',
     lead: 'Ліцензія прив’язується до пристрою (HWID) під час першого запуску. Строк іде від активації, а не від покупки.',
@@ -315,6 +319,10 @@ const en: Messages = {
   },
   showcase: {
     soon: 'A video of the app in action — coming soon',
+  },
+  menu: {
+    title: 'Interactive menu',
+    soon: 'The interactive menu will be here — coming soon',
   },
   plans: {
     title: 'Plans',

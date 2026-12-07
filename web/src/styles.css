@@ -321,6 +321,23 @@ a {
   }
 }
 
+/* --- interactive menu slot (below the plans) ------------------------------------------------ */
+
+.menu-slot {
+  margin: 96px 0 32px;
+  scroll-margin-top: 80px;
+}
+
+/* tall enough to stand for the real menu; the frame grows with whatever is put inside */
+.menu-slot-frame {
+  min-height: min(70vh, 640px);
+  display: grid;
+  border: 1px dashed var(--border);
+  border-radius: 28px;
+  background:
+    radial-gradient(60% 80% at 50% 45%, rgb(57 255 20 / 5%), transparent 70%), var(--surface);
+}
+
 /* --- plans -------------------------------------------------------------------------------- */
 
 .plans {
