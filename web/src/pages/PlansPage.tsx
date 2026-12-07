@@ -5,6 +5,7 @@ import icon from '../assets/nzeta-icon.svg';
 import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
 import { SHOWCASE } from '../media';
+import { READY_MODELS } from '../models';
 import { useReveal } from '../reveal';
 
 /**
@@ -73,6 +74,9 @@ export function PlansPage(): ReactElement {
   const [period, setPeriod] = useState<Period>(30);
   const [failure, setFailure] = useState<unknown>(null);
   const [buying, setBuying] = useState<string | null>(null);
+  // "Buy" opens a step in the card first: what the product includes (and a model for Ready Engine).
+  const [step, setStep] = useState<Tier | null>(null);
+  const [model, setModel] = useState<string | null>(null);
   const reveal = useReveal();
 
   useEffect(() => {
@@ -156,14 +160,67 @@ export function PlansPage(): ReactElement {
                   {saving !== null && <span className="save"> {t.plans.save(saving)}</span>}
                 </p>
                 <p className="muted">{t.plans.days(plan.durationDays ?? 0)}</p>
-                <button
-                  type="button"
-                  className="button"
-                  disabled={buying !== null}
-                  onClick={() => void buy(plan.id)}
-                >
-                  {buying === plan.id ? t.plans.buying : t.plans.buy}
-                </button>
+                {step === tier ? (
+                  <div className="plan-step">
+                    {tier === 'READY_ENGINE' ? (
+                      <>
+                        <p>{t.plans.readyIncludes}</p>
+                        <p className="muted small">{t.plans.pickModel}</p>
+                        <div
+                          className="service-grid models"
+                          role="group"
+                          aria-label={t.plans.pickModel}
+                        >
+                          {READY_MODELS.map((m, n) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              aria-pressed={model === m.id}
+                              className={`service-tile${model === m.id ? ' selected' : ''}`}
+                              onClick={() => setModel(m.id)}
+                            >
+                              <img src={icon} alt="" className="service-logo" />
+                              <span className="service-name">{t.plans.modelName(n + 1)}</span>
+                              <span className="service-meta">{t.plans.modelSoon}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    ) : (
+                      <p className="warning">{t.plans.engineOnly}</p>
+                    )}
+                    <div className="plan-actions">
+                      <button
+                        type="button"
+                        className="button"
+                        disabled={buying !== null || (tier === 'READY_ENGINE' && model === null)}
+                        onClick={() => void buy(plan.id)}
+                      >
+                        {buying === plan.id ? t.plans.buying : t.plans.toPayment}
+                      </button>
+                      <button
+                        type="button"
+                        className="button secondary"
+                        disabled={buying !== null}
+                        onClick={() => setStep(null)}
+                      >
+                        {t.plans.back}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={buying !== null}
+                    onClick={() => {
+                      setStep(tier);
+                      setModel(null);
+                    }}
+                  >
+                    {t.plans.buy}
+                  </button>
+                )}
               </article>
             );
           })}
