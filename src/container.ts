@@ -17,6 +17,12 @@ import {
   createMemoryMailer,
   type SentMail,
 } from './modules/auth/auth.mailer.js';
+import {
+  createConsolePurchaseMailer,
+  createMemoryPurchaseMailer,
+  type PurchaseLetter,
+  type PurchaseMailer,
+} from './modules/licenses/licenses.mailer.js';
 import type { ConfigsRepository } from './modules/configs/configs.repository.js';
 import { createMemoryConfigsRepository } from './modules/configs/configs.repository.memory.js';
 import { createPostgresConfigsRepository } from './modules/configs/configs.repository.postgres.js';
@@ -57,6 +63,8 @@ export interface Container {
   services: Services;
   /** Letters of MAILER=memory (tests, smoke); `null` for the other mailers. */
   outbox: readonly SentMail[] | null;
+  /** Purchase letters of MAILER=memory; `null` for the other mailers. */
+  purchaseOutbox: readonly PurchaseLetter[] | null;
   /** Throws if a backing resource is unavailable (used by GET /health). */
   checkHealth(): Promise<'memory' | 'up'>;
   close(): Promise<void>;
@@ -125,14 +133,21 @@ export async function createContainer(config: AppConfig): Promise<Container> {
 
   // Sign-in letters (ADR 0011): no real sending until the product has a domain.
   const appBaseUrl = config.appBaseUrl ?? `http://${config.host}:${config.port}`;
+  const purchaseLinks = { appBaseUrl, supportUrl: config.supportUrl };
   let mailer: Mailer;
   let outbox: SentMail[] | null = null;
+  let purchaseMailer: PurchaseMailer;
+  let purchaseOutbox: PurchaseLetter[] | null = null;
   if (config.mailer === 'memory') {
     const memory = createMemoryMailer(appBaseUrl);
     mailer = memory.mailer;
     outbox = memory.outbox;
+    const purchases = createMemoryPurchaseMailer(purchaseLinks);
+    purchaseMailer = purchases.mailer;
+    purchaseOutbox = purchases.outbox;
   } else {
     mailer = createConsoleMailer(appBaseUrl);
+    purchaseMailer = createConsolePurchaseMailer(purchaseLinks);
   }
 
   // Crypto payments: the fake provider signs with WEBHOOK_SECRET (config forbids it in production).
@@ -155,6 +170,7 @@ export async function createContainer(config: AppConfig): Promise<Container> {
       repo: repos.licenses,
       webhookSecret: config.webhookSecret,
       payments,
+      mailer: purchaseMailer,
     }),
     configs: createConfigsService({ repo: repos.configs }),
     loader: createLoaderService({ repo: repos.loader }),
@@ -163,5 +179,12 @@ export async function createContainer(config: AppConfig): Promise<Container> {
   // The admin has no password either: the account exists with role ADMIN and signs in by code.
   await services.auth.ensureAdmin(config.adminEmail);
 
-  return { config, services, outbox, checkHealth: data.checkHealth, close: data.close };
+  return {
+    config,
+    services,
+    outbox,
+    purchaseOutbox,
+    checkHealth: data.checkHealth,
+    close: data.close,
+  };
 }

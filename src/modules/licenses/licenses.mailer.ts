@@ -1,0 +1,107 @@
+import { logger } from '../../shared/logger.js';
+import { centsToDecimal } from '../../shared/money.js';
+import type { PurchaseReceipt } from './licenses.repository.js';
+
+/**
+ * The letter after a paid order: the key and the email it was bought for. Real sending (Brevo)
+ * needs a domain; until then the letter goes to the log (console) or an in-process outbox (tests).
+ */
+export interface PurchaseMailer {
+  sendPurchase(receipt: PurchaseReceipt): Promise<void>;
+}
+
+export interface PurchaseLetter {
+  to: string;
+  subject: string;
+  text: string;
+  receipt: PurchaseReceipt;
+}
+
+export interface PurchaseLinks {
+  /** Public origin of the site: the letter links to the buyer's licenses page. */
+  appBaseUrl: string;
+  supportUrl: string;
+}
+
+const NETWORKS: Record<string, string> = {
+  trc20_usdt: 'TRON (TRC-20)',
+  bep20_usdt: 'BNB Chain (BEP-20)',
+  polygon_usdt: 'Polygon',
+  ton_usdt: 'TON',
+};
+
+/** "2026-12-07 12:00 UTC": buyers are everywhere, the letter does not guess a time zone. */
+const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+/** Plain-text letter, English then Ukrainian (the site's two languages). */
+export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): PurchaseLetter {
+  const r = receipt;
+  const licensesUrl = `${links.appBaseUrl}/licenses`;
+  const paid = r.crypto
+    ? `${r.crypto.received} USDT, ${NETWORKS[r.crypto.method] ?? r.crypto.method}`
+    : `$${centsToDecimal(r.priceCents)}`;
+  const termEn =
+    r.durationDays === null
+      ? 'lifetime'
+      : `${r.durationDays} days, counted from the first activation in the loader`;
+  const termUk =
+    r.durationDays === null
+      ? 'безстроково'
+      : `${r.durationDays} днів, відлік від першої активації в лоадері`;
+  const text = [
+    'Thank you for your purchase!',
+    '',
+    `License key: ${r.licenseKey}`,
+    `Bought for: ${r.email}`,
+    `Plan: ${r.planName} (${termEn})`,
+    `Paid: ${paid}, ${utc(r.paidAt)}`,
+    `Order: ${r.orderId}`,
+    '',
+    `Your keys are always on the site: ${licensesUrl}`,
+    `Support: ${links.supportUrl}`,
+    '',
+    '---',
+    '',
+    'Дякуємо за покупку!',
+    '',
+    `Ключ ліцензії: ${r.licenseKey}`,
+    `Куплено на пошту: ${r.email}`,
+    `Тариф: ${r.planName} (${termUk})`,
+    `Оплачено: ${paid}, ${utc(r.paidAt)}`,
+    `Замовлення: ${r.orderId}`,
+    '',
+    `Ваші ключі завжди є на сайті: ${licensesUrl}`,
+    `Підтримка: ${links.supportUrl}`,
+    '',
+  ].join('\n');
+  return { to: r.email, subject: 'nzeta: your license key / ваш ключ ліцензії', text, receipt };
+}
+
+/** Development: the letter is a log line. */
+export function createConsolePurchaseMailer(links: PurchaseLinks): PurchaseMailer {
+  return {
+    async sendPurchase(receipt): Promise<void> {
+      const letter = purchaseLetter(receipt, links);
+      logger.info(
+        { mailTo: letter.to, subject: letter.subject, text: letter.text },
+        'purchase email (console mailer, not sent)',
+      );
+    },
+  };
+}
+
+/** Tests and smoke: letters are kept in memory. */
+export function createMemoryPurchaseMailer(links: PurchaseLinks): {
+  mailer: PurchaseMailer;
+  outbox: PurchaseLetter[];
+} {
+  const outbox: PurchaseLetter[] = [];
+  return {
+    outbox,
+    mailer: {
+      async sendPurchase(receipt): Promise<void> {
+        outbox.push(purchaseLetter(receipt, links));
+      },
+    },
+  };
+}

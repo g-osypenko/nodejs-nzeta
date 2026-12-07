@@ -16,6 +16,7 @@ import type {
   LicensesRepository,
   LicenseWithOwner,
   OrderWithLicense,
+  PurchaseReceipt,
   UserWithLicenseCount,
 } from './licenses.repository.js';
 
@@ -257,6 +258,38 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
           return { kind: 'PAID' as const, licenseKey: await payOrder(tx, order, generateKey) };
         }),
       );
+    },
+
+    async findPurchaseReceipt(orderId) {
+      const [row] = await sql<
+        (Omit<PurchaseReceipt, 'crypto'> & {
+          cryptoMethod: string | null;
+          cryptoReceived: string | null;
+        })[]
+      >`
+        SELECT o.id AS order_id, u.email, l.key AS license_key, l.tier,
+               p.id AS plan_id, p.name AS plan_name, l.duration_days,
+               o.amount_cents AS price_cents, o.paid_at,
+               i.method AS crypto_method, r.received::text AS crypto_received
+        FROM orders o
+        JOIN users u ON u.id = o.user_id
+        JOIN plans p ON p.id = o.plan_id
+        JOIN licenses l ON l.order_id = o.id
+        LEFT JOIN crypto_invoices i ON i.order_id = o.id AND i.paid_at IS NOT NULL
+        LEFT JOIN LATERAL (
+          SELECT sum(value_coin) AS received FROM crypto_receipts WHERE invoice_id = i.id
+        ) r ON true
+        WHERE o.id = ${orderId} AND o.status = 'PAID'`;
+      if (!row || row.paidAt === null) return null;
+      const { cryptoMethod, cryptoReceived, ...receipt } = row;
+      return {
+        ...receipt,
+        paidAt: row.paidAt,
+        crypto:
+          cryptoMethod === null || cryptoReceived === null
+            ? null
+            : { method: cryptoMethod, received: normalizeDecimal(cryptoReceived) },
+      };
     },
 
     async listExtraPayments({ minExtra, limit, offset }) {

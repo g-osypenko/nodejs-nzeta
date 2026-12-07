@@ -22,6 +22,8 @@ const EnvSchema = z
       .optional(),
     COOKIE_SECURE: z.stringbool().default(true),
     MAILER: z.enum(['console', 'memory']).default('console'),
+    // Where buyers ask for help: the letter after a purchase links to it.
+    SUPPORT_URL: z.url().default('https://discord.gg/pwJBp5ErDD'),
     LOGIN_CODE_TTL_MINUTES: z.coerce.number().int().positive().max(60).default(10),
     // Development only: every sign-in code is this fixed value (e.g. 11111111 = "1111-1111").
     DEV_LOGIN_CODE: z
@@ -105,6 +107,7 @@ export interface AppConfig {
   cookieSecure: boolean;
   /** console = letter in the log (development); memory = in-process outbox (tests, smoke). */
   mailer: 'console' | 'memory';
+  supportUrl: string;
   loginCodeTtlMinutes: number;
   /** Development only: the fixed value of every sign-in code; `null` = random codes. */
   devLoginCode: string | null;
@@ -145,6 +148,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     appBaseUrl: e.APP_BASE_URL ?? null,
     cookieSecure: e.COOKIE_SECURE,
     mailer: e.MAILER,
+    supportUrl: e.SUPPORT_URL,
     loginCodeTtlMinutes: e.LOGIN_CODE_TTL_MINUTES,
     devLoginCode: e.DEV_LOGIN_CODE ?? null,
     payments: {

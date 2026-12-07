@@ -4,6 +4,7 @@ import {
   fakeAddress,
   signFakeCallback,
 } from '../../../src/modules/licenses/licenses.payments.fake.js';
+import { createMemoryPurchaseMailer } from '../../../src/modules/licenses/licenses.mailer.js';
 import { createDisabledPaymentProvider } from '../../../src/modules/licenses/licenses.payments.none.js';
 import { createMemoryLicensesRepository } from '../../../src/modules/licenses/licenses.repository.memory.js';
 import {
@@ -19,6 +20,7 @@ import { LICENSE_KEY_PATTERN } from '../../../src/shared/license-key.js';
 import { asUser, runAs, seedLicense, seedUser } from '../../support/fixtures.js';
 
 const SECRET = 'unit-webhook-secret-0001';
+const LINKS = { appBaseUrl: 'https://shop.test', supportUrl: 'https://discord.gg/support' };
 
 async function codeOf(p: Promise<unknown>): Promise<string | null> {
   return p.then(
@@ -33,12 +35,15 @@ describe('licenses.service', () => {
   let alice: AuthUser;
   let bob: AuthUser;
   let admin: AuthUser;
+  let purchases: ReturnType<typeof createMemoryPurchaseMailer>;
 
   beforeEach(() => {
     store = createMemoryStore();
+    purchases = createMemoryPurchaseMailer(LINKS);
     svc = createLicensesService({
       repo: createMemoryLicensesRepository(store),
       webhookSecret: SECRET,
+      mailer: purchases.mailer,
       payments: createFakePaymentProvider(SECRET),
     });
     alice = asUser(seedUser(store));
@@ -495,6 +500,70 @@ describe('licenses.service', () => {
       expect(store.orders.get(inv.orderId)?.status).toBe('PENDING');
     });
 
+    describe('purchase email', () => {
+      it('crypto: one letter to the buyer with the key, the email it was bought for and what arrived', async () => {
+        const inv = await invoiceFor('ready-monthly'); // 16.18
+        expect(await callback(inv, 'tx-1', '10')).toBe('PARTIAL');
+        expect(purchases.outbox).toHaveLength(0); // nothing before the order is paid
+        expect(await callback(inv, 'tx-2', '6.18')).toBe('PAID');
+        expect(await callback(inv, 'tx-2', '6.18')).toBe('DUPLICATE');
+        expect(await callback(inv, 'tx-3', '1')).toBe('LATE');
+
+        const email = store.users.get(alice.id)?.email ?? '';
+        const key = [...store.licenses.values()].find((l) => l.orderId === inv.orderId)?.key ?? '';
+        expect(purchases.outbox).toHaveLength(1);
+        const [letter] = purchases.outbox;
+        expect(letter?.to).toBe(email);
+        expect(letter?.receipt).toMatchObject({
+          orderId: inv.orderId,
+          email,
+          licenseKey: key,
+          tier: 'READY_ENGINE',
+          planName: 'Ready Engine',
+          durationDays: 30,
+          priceCents: 1600,
+          crypto: { method: 'trc20_usdt', received: '16.18' },
+        });
+        for (const line of [
+          `License key: ${key}`,
+          `Bought for: ${email}`,
+          `Ключ ліцензії: ${key}`,
+          `Куплено на пошту: ${email}`,
+          'Paid: 16.18 USDT, TRON (TRC-20)',
+          'https://shop.test/licenses',
+          'https://discord.gg/support',
+        ]) {
+          expect(letter?.text).toContain(line);
+        }
+      });
+
+      it('webhook payment: the letter shows the plan price; a failed payment sends nothing', async () => {
+        const { order: o } = await order(alice);
+        await pay(o.id);
+        expect(purchases.outbox.map((l) => l.receipt.crypto)).toEqual([null]);
+        expect(purchases.outbox[0]?.text).toContain('Paid: $11');
+        const { order: failed } = await order(alice, 'engine-monthly', 'idem-failed');
+        await pay(failed.id, 'evt-failed', 'FAILED');
+        expect(purchases.outbox).toHaveLength(1);
+      });
+
+      it('a mailer that fails does not undo the payment: the provider still gets PAID', async () => {
+        svc = createLicensesService({
+          repo: createMemoryLicensesRepository(store),
+          webhookSecret: SECRET,
+          payments: createFakePaymentProvider(SECRET),
+          mailer: {
+            sendPurchase: async () => {
+              throw new Error('smtp down');
+            },
+          },
+        });
+        const inv = await invoiceFor();
+        expect(await callback(inv, 'tx-1', '11.13')).toBe('PAID');
+        expect(store.orders.get(inv.orderId)?.status).toBe('PAID');
+      });
+    });
+
     describe('invoice lifetime (30 minutes, clock injected)', () => {
       const T0 = new Date('2026-12-07T12:00:00Z');
       const at = (minutes: number, seconds = 0): Date =>
@@ -508,6 +577,7 @@ describe('licenses.service', () => {
         svc = createLicensesService({
           repo: createMemoryLicensesRepository(store),
           webhookSecret: SECRET,
+          mailer: purchases.mailer,
           // The fake provider with a network fee that moves, as the real estimate does.
           payments: {
             ...createFakePaymentProvider(SECRET),
@@ -643,6 +713,7 @@ describe('licenses.service', () => {
       svc = createLicensesService({
         repo: createMemoryLicensesRepository(store),
         webhookSecret: SECRET,
+        mailer: purchases.mailer,
         payments: createDisabledPaymentProvider(),
       });
     });

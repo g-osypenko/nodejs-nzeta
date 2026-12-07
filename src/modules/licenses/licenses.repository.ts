@@ -120,6 +120,24 @@ export interface ExtraPayment {
   lastReceivedAt: Date;
 }
 
+/** Everything the letter after a paid order needs, produced by one query. */
+export interface PurchaseReceipt {
+  orderId: string;
+  /** The buyer's account email: the key was bought for it and the letter goes there. */
+  email: string;
+  licenseKey: string;
+  tier: LicenseTier;
+  planId: string;
+  planName: string;
+  /** `null` for a lifetime license. */
+  durationDays: number | null;
+  /** Price of the plan at order time. */
+  priceCents: number;
+  paidAt: Date;
+  /** Paid in crypto: the network and what arrived on the paying invoice; `null` otherwise. */
+  crypto: { method: string; received: string } | null;
+}
+
 export interface CryptoReceiptInput {
   invoiceId: string;
   txid: string;
@@ -169,6 +187,8 @@ export interface LicensesRepository {
    * @throws AppError NOT_FOUND (unknown invoice)
    */
   recordCryptoReceipt(input: CryptoReceiptInput): Promise<CryptoReceiptOutcome>;
+  /** A PAID order with its buyer, plan, license and paying invoice; `null` if not paid. */
+  findPurchaseReceipt(orderId: string): Promise<PurchaseReceipt | null>;
   /** Money to refund by hand, newest receipt first; one query. */
   listExtraPayments(filter: ExtraPaymentFilter): Promise<ExtraPayment[]>;
   /** One query regardless of page size (no N+1, spec.md §4.8). */

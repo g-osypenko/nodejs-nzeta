@@ -338,5 +338,38 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       const big = await repo.listExtraPayments({ minExtra: '5', limit: 100, offset: 0 });
       expect(big.filter((e) => e.orderId === order.id).map((e) => e.method)).toEqual(['ton_usdt']);
     });
+
+    it('purchase receipt: buyer email, key, plan and what arrived, in one query; not paid → null', async () => {
+      const { order } = await newOrder(randomUUID(), 'ready-monthly');
+      expect(await repo.findPurchaseReceipt(order.id)).toBeNull();
+      const invoice = await newInvoice(order.id, 'ton_usdt', '16.18');
+      await receive(invoice.id, 'tx-1', '10');
+      const paid = await receive(invoice.id, 'tx-2', '6.18');
+
+      const ctx = createContext();
+      const receipt = await runWithContext(ctx, () => repo.findPurchaseReceipt(order.id));
+      expect(ctx.dbQueries).toBe(1);
+      expect(receipt).toMatchObject({
+        orderId: order.id,
+        email: user.email,
+        licenseKey: paid.kind === 'PAID' ? paid.licenseKey : 'x',
+        tier: 'READY_ENGINE',
+        planId: 'ready-monthly',
+        planName: 'Ready Engine',
+        durationDays: 30,
+        priceCents: 999,
+        crypto: { method: 'ton_usdt', received: '16.18' },
+      });
+      expect(receipt?.paidAt).toBeInstanceOf(Date);
+
+      const { order: byWebhook } = await newOrder();
+      await repo.applyPayment({
+        eventId: `evt_${randomUUID()}`,
+        orderId: byWebhook.id,
+        result: 'SUCCEEDED',
+        generateKey: generateLicenseKey,
+      });
+      expect((await repo.findPurchaseReceipt(byWebhook.id))?.crypto).toBeNull();
+    });
   });
 });
