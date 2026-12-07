@@ -81,11 +81,21 @@ npm run dev:pay-crypto -- <invoiceId> <method> <amount>
 
 ## Увімкнути PayGate
 
-1. Отримати свій API-ендпоінт на paygate.to (`api-….paygate.to`).
+1. Отримати власний API-ендпоінт (див. нижче) і вписати в `PAYGATE_API_DOMAIN`.
 2. Завести гаманці (див. primer) і вписати `PAYGATE_WALLET_*`.
 3. `PAYGATE_CALLBACK_URL` має бути доступний з інтернету: для тестів — Cloudflare Tunnel до `localhost:3000`.
 4. `PAYGATE_CALLBACK_SECRET`: 64 випадкові hex-символи.
 5. `PAYMENTS_PROVIDER=paygate`, перезапуск. Тестовий платіж на мінімальну суму в Polygon або TON.
+
+### Власний ендпоінт
+
+Спільний `api.paygate.to` запити більше не приймає: кожен продавець отримує свій безкоштовний ендпоінт із захистом від DDoS.
+
+- Де: https://paygate.to/white-label-api-custom-domain-guide/#dedicated-endpoint (за словами PayGate, близько хвилини). Гаманець там не реєструється: бек передає адресу виплати з кожним рахунком.
+- Вигляд: `api-<назва>-<24 hex-символи>.paygate.to`, наприклад `api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to`. У `PAYGATE_API_DOMAIN` — лише хост, без `https://` і шляху.
+- Конфіг перевіряє формат на старті: приймає власний ендпоінт або свій домен (white-label через Cloudflare Worker, нам не потрібен), відхиляє `api.paygate.to`, `checkout.paygate.to` та інші хости paygate.to. Правило те саме, що в плагіні PayGate для WooCommerce.
+- Якщо ендпоінт заблокують: підтримка PayGate у Telegram, https://t.me/PayGate_to.
+- Домашній роутер або провайдер може блокувати paygate.to фільтром сайтів (так було на машині розробника: сторінка блокування роутера замість сайту). Тоді додати `paygate.to` у винятки, інакше локальний бек теж не дістанеться до `api-….paygate.to`.
 
 ## Свідомо не зроблено
 
