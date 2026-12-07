@@ -66,7 +66,19 @@ export interface CryptoMethod {
   token: string;
 }
 
-/** Where and how much to send for one order on one network. */
+/** What the order page offers: card first, then the crypto networks. */
+export interface PaymentMethods {
+  card: boolean;
+  crypto: CryptoMethod[];
+}
+
+/** The provider's card page for one order, and its invoice (method `card`, amount in USD). */
+export interface CardPayment {
+  url: string;
+  invoice: CryptoInvoice;
+}
+
+/** Where and how much to send for one order on one network; `card` = a card payment. */
 export interface CryptoInvoice {
   id: string;
   orderId: string;
@@ -163,7 +175,10 @@ export const api = {
     request('/auth/link/verify', { method: 'POST', body: { token } }),
   logout: (): Promise<void> => request('/auth/logout', { method: 'POST' }),
   me: (): Promise<User> => request('/auth/me'),
-  cryptoMethods: (): Promise<CryptoMethod[]> => request('/payments/crypto-methods'),
+  paymentMethods: (): Promise<PaymentMethods> => request('/payments/methods'),
+  /** Same order → the same card invoice and page. */
+  cardPayment: (orderId: string): Promise<CardPayment> =>
+    request(`/orders/${orderId}/card`, { method: 'POST' }),
   /** Same order and network → the same address and amount. */
   cryptoInvoice: (orderId: string, method: string): Promise<CryptoInvoice> =>
     request(`/orders/${orderId}/crypto`, { method: 'POST', body: { method } }),

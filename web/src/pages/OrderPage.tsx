@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, describeError, type CryptoInvoice, type CryptoMethod } from '../api';
+import { api, describeError, type CryptoInvoice, type PaymentMethods } from '../api';
 import { useI18n } from '../i18n';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
@@ -44,6 +44,9 @@ function useCountdown(secondsLeft: number | null): number | null {
 const mmss = (seconds: number): string =>
   `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
+/** Method id of a card invoice (the server's CARD_METHOD). */
+const CARD = 'card';
+
 function DevPay({
   invoice,
   amount,
@@ -53,21 +56,23 @@ function DevPay({
 }): ReactElement | null {
   const { t } = useI18n();
   if (!invoice.address.startsWith('FAKE-')) return null;
+  // A card payment arrives as USDC on Polygon.
+  const coin = invoice.method === CARD ? 'polygon_usdc' : invoice.method;
   return (
     <p className="muted">
       {t.order.devPay}{' '}
       <code>
-        npm run dev:pay-crypto -- {invoice.id} {invoice.method} {amount}
+        npm run dev:pay-crypto -- {invoice.id} {coin} {amount}
       </code>
     </p>
   );
 }
 
 /**
- * Network choice → address and exact amount for 30 minutes; a short payment → the rest to the same
- * address. The state comes from the server (`current`, refreshed by polling the order).
+ * Card first: the button opens the provider's page (Visa, Mastercard, Apple Pay, Google Pay…).
+ * Once started, the order shows the card invoice and the same button opens the same page again.
  */
-function CryptoPayment({
+function CardPayment({
   orderId,
   current,
   onChanged,
@@ -77,15 +82,78 @@ function CryptoPayment({
   onChanged: () => void;
 }): ReactElement {
   const { t } = useI18n();
-  const [methods, setMethods] = useState<CryptoMethod[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<unknown>(null);
+  // Fake provider: no page to open, the dev command is shown instead.
+  const [fake, setFake] = useState<CryptoInvoice | null>(null);
+
+  const start = async (): Promise<void> => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const { url, invoice } = await api.cardPayment(orderId);
+      if (invoice.address.startsWith('FAKE-')) {
+        setFake(invoice);
+        onChanged();
+        return;
+      }
+      window.location.assign(url);
+    } catch (e) {
+      setFailure(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const invoice = fake ?? current;
+  if (invoice?.status === 'PARTIAL') {
+    return (
+      <div className="invoice">
+        <p className="warning">{t.order.cardPartial(invoice.received, invoice.amount)}</p>
+        <p className="muted">
+          {t.order.supportBefore}{' '}
+          <a href={DISCORD_INVITE} target="_blank" rel="noreferrer">
+            {t.order.supportLink}
+          </a>{' '}
+          {t.order.supportAfter(orderId)}
+        </p>
+      </div>
+    );
+  }
+  return (
+    <div className="card-pay">
+      {invoice && <p className="muted">{t.order.cardStarted(invoice.amount)}</p>}
+      <button type="button" className="button" disabled={busy} onClick={() => void start()}>
+        {invoice ? t.order.cardAgain : t.order.payByCard}
+      </button>
+      <p className="muted">{invoice ? t.order.waiting : t.order.cardNote}</p>
+      {failure !== null && <p className="error">{describeError(failure, t.errors)}</p>}
+      {invoice && <DevPay invoice={invoice} amount={invoice.amount} />}
+    </div>
+  );
+}
+
+/**
+ * Network choice → address and exact amount for 30 minutes; a short payment → the rest to the same
+ * address. The state comes from the server (`current`, refreshed by polling the order).
+ */
+function CryptoPayment({
+  orderId,
+  methods,
+  current,
+  onChanged,
+}: {
+  orderId: string;
+  methods: PaymentMethods['crypto'];
+  current: CryptoInvoice | null;
+  onChanged: () => void;
+}): ReactElement {
+  const { t } = useI18n();
   // The answer of POST until the next poll brings the same invoice from GET /orders/:id.
   const [chosen, setChosen] = useState<CryptoInvoice | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
 
-  useEffect(() => {
-    api.cryptoMethods().then(setMethods).catch(setFailure);
-  }, []);
   useEffect(() => setChosen(null), [current]);
 
   const invoice = chosen ?? current;
@@ -105,7 +173,6 @@ function CryptoPayment({
     }
   };
 
-  if (methods?.length === 0 && !invoice) return <p className="muted">{t.order.paymentsOff}</p>;
   const network = invoice ? (t.order.networkNames[invoice.method] ?? invoice.method) : '';
 
   if (invoice?.status === 'PARTIAL') {
@@ -143,7 +210,7 @@ function CryptoPayment({
       )}
       <p>{t.order.payWith}</p>
       <div className="period-toggle" role="group" aria-label={t.order.payWith}>
-        {methods?.map((m) => (
+        {methods.map((m) => (
           <button
             key={m.id}
             type="button"
@@ -178,6 +245,48 @@ function CryptoPayment({
   );
 }
 
+/** Card first, crypto below it; the invoice in progress decides which part shows its state. */
+function Payment({
+  orderId,
+  current,
+  onChanged,
+}: {
+  orderId: string;
+  current: CryptoInvoice | null;
+  onChanged: () => void;
+}): ReactElement {
+  const { t } = useI18n();
+  const [methods, setMethods] = useState<PaymentMethods | null>(null);
+  const [failure, setFailure] = useState<unknown>(null);
+  useEffect(() => {
+    api.paymentMethods().then(setMethods).catch(setFailure);
+  }, []);
+
+  if (failure !== null) return <p className="error">{describeError(failure, t.errors)}</p>;
+  if (!methods) return <p className="muted">{t.loading}</p>;
+  const card = current?.method === CARD ? current : null;
+  const crypto = current && current.method !== CARD ? current : null;
+  // Money that arrived binds the order to its invoice: the other way is not offered.
+  const funded = current?.status === 'PARTIAL';
+  const showCard = (methods.card && !(funded && crypto)) || card !== null;
+  const showCrypto = (methods.crypto.length > 0 && !(funded && card)) || crypto !== null;
+  if (!showCard && !showCrypto) return <p className="muted">{t.order.paymentsOff}</p>;
+  return (
+    <>
+      {showCard && <CardPayment orderId={orderId} current={card} onChanged={onChanged} />}
+      {showCard && showCrypto && <p className="or">{t.order.orCrypto}</p>}
+      {showCrypto && (
+        <CryptoPayment
+          orderId={orderId}
+          methods={methods.crypto}
+          current={crypto}
+          onChanged={onChanged}
+        />
+      )}
+    </>
+  );
+}
+
 export function OrderPage(): ReactElement {
   const { id = '' } = useParams();
   const { t, formatDate, formatPrice } = useI18n();
@@ -209,7 +318,7 @@ export function OrderPage(): ReactElement {
               <p>
                 <span className="badge unactivated">{t.order.pending}</span>
               </p>
-              <CryptoPayment orderId={order.id} current={order.crypto ?? null} onChanged={reload} />
+              <Payment orderId={order.id} current={order.crypto ?? null} onChanged={reload} />
               <button type="button" className="button secondary" onClick={reload}>
                 {t.order.refresh}
               </button>

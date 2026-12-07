@@ -416,7 +416,31 @@ a {
   box-shadow: none;
 }
 
-/* --- crypto payment on the order page ------------------------------------------------------- */
+/* --- payment on the order page: card first, crypto below ---------------------------------- */
+
+.card-pay {
+  margin: 16px 0;
+}
+
+.card-pay .button {
+  margin: 4px 0 8px;
+}
+
+/* "or pay with crypto": a divider line with the words in the middle */
+.or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0 12px;
+  color: var(--muted);
+}
+
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
 
 .invoice {
   margin: 16px 0;
