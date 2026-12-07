@@ -19,6 +19,19 @@ export const CARD_METHOD = 'card';
 /** Coins a card payment arrives in (PayGate.to: USDC, sometimes USDT, on Polygon). */
 export const CARD_COINS: readonly string[] = ['polygon_usdc', 'polygon_usdt'];
 
+/**
+ * One card payment service the buyer can choose (PayGate.to: Stripe, Apple Pay, MoonPay…). Each
+ * has its own gateway fee and minimum, so each gets its own price.
+ */
+export interface CardProvider {
+  id: string;
+  name: string;
+  /** Share the gateway keeps on this route, e.g. 0.05; the card service's own fee comes on top. */
+  feeRate: number;
+  /** Smallest payment the service accepts, in USD. */
+  minimumUsd: number;
+}
+
 /** The provider's checkout for one card invoice. */
 export interface CardCheckout {
   /** Deposit address of the invoice on Polygon: the callback names it in address_in. */
@@ -80,7 +93,12 @@ export interface PaymentProvider {
   /** Card payments are configured (a checkout domain and a Polygon payout wallet). */
   cardAvailable(): boolean;
   /**
-   * The hosted card page for one invoice. The same invoice always gets the same deposit address,
+   * Card services that take payments right now, with their fees and minimums.
+   * @throws AppError PAYMENTS_UNAVAILABLE
+   */
+  cardProviders(): Promise<CardProvider[]>;
+  /**
+   * The chosen card service's page for one invoice. The same invoice always gets the same deposit address,
    * so calling it again (the buyer comes back to pay) is safe.
    * @throws AppError PAYMENTS_UNAVAILABLE
    */
@@ -90,6 +108,8 @@ export interface PaymentProvider {
     amountUsd: string;
     /** The buyer's email: the card provider asks for it. */
     email: string;
+    /** Card service id, one of cardProviders(). */
+    provider: string;
   }): Promise<CardCheckout>;
   verifyCallback(callback: RawCallback): Promise<CallbackVerdict>;
 }

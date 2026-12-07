@@ -116,12 +116,16 @@ describe('config (env validation, fail fast)', () => {
 
   it('PAYMENTS_PROVIDER: fake by default, refused in production; none is allowed there', () => {
     const mem = { ...base, DATA_SOURCE: 'memory' };
-    expect(loadConfig(mem).payments).toEqual({ provider: 'fake', cardFeeRate: 0.1, paygate: null });
+    expect(loadConfig(mem).payments).toEqual({
+      provider: 'fake',
+      cardProviderFeeRate: 0.04,
+      paygate: null,
+    });
     expect(() => loadConfig({ ...mem, NODE_ENV: 'production' })).toThrow(
       /PAYMENTS_PROVIDER=fake shows buyers fake addresses/,
     );
     const none = loadConfig({ ...mem, NODE_ENV: 'production', PAYMENTS_PROVIDER: 'none' });
-    expect(none.payments).toEqual({ provider: 'none', cardFeeRate: 0.1, paygate: null });
+    expect(none.payments).toEqual({ provider: 'none', cardProviderFeeRate: 0.04, paygate: null });
   });
 
   it('PAYGATE_API_DOMAIN: the dedicated endpoint or an own domain, never the shared one', () => {
@@ -163,7 +167,7 @@ describe('config (env validation, fail fast)', () => {
     }
   });
 
-  it('PAYGATE_CHECKOUT_DOMAIN: our own domain; the dedicated endpoint for tests only; card fee 0–30 %', () => {
+  it('PAYGATE_CHECKOUT_DOMAIN: our own domain; the dedicated endpoint for tests only; card service fee 0–20 %', () => {
     const endpoint = 'api-myshop-1a2b3c4d5e6f7a8b9c0d1e2f.paygate.to';
     const paygate = {
       ...base,
@@ -195,8 +199,10 @@ describe('config (env validation, fail fast)', () => {
       /host name only/,
     );
 
-    expect(load({ PAYGATE_CARD_FEE_PERCENT: '7.5' }).cardFeeRate).toBe(0.075);
-    expect(() => load({ PAYGATE_CARD_FEE_PERCENT: '31' })).toThrow(/PAYGATE_CARD_FEE_PERCENT/);
+    expect(load({ PAYGATE_CARD_PROVIDER_FEE_PERCENT: '3.5' }).cardProviderFeeRate).toBe(0.035);
+    expect(() => load({ PAYGATE_CARD_PROVIDER_FEE_PERCENT: '21' })).toThrow(
+      /PAYGATE_CARD_PROVIDER_FEE_PERCENT/,
+    );
   });
 
   it('parses numbers and booleans from strings', () => {

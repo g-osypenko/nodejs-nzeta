@@ -5,6 +5,7 @@ import {
   parseQuery,
   type CallbackVerdict,
   type CardCheckout,
+  type CardProvider,
   type CryptoDeposit,
   type CryptoMethod,
   type PaymentProvider,
@@ -17,6 +18,13 @@ import {
  */
 
 export const FAKE_NETWORK_FEE_CENTS = 1;
+
+/** Card services of the fake provider: a cheap one, a dearer one, one with a high minimum. */
+export const FAKE_CARD_PROVIDERS: readonly CardProvider[] = [
+  { id: 'stripe', name: 'Stripe', feeRate: 0.02, minimumUsd: 2 },
+  { id: 'applepay', name: 'Apple Pay', feeRate: 0.05, minimumUsd: 10 },
+  { id: 'moonpay', name: 'MoonPay', feeRate: 0.05, minimumUsd: 15 },
+];
 
 export function fakeAddress(invoiceId: string): string {
   return `FAKE-${invoiceId}`;
@@ -51,12 +59,16 @@ export function createFakePaymentProvider(secret: string): PaymentProvider {
       return true;
     },
 
-    async createCardCheckout({ invoiceId }): Promise<CardCheckout> {
+    async cardProviders(): Promise<CardProvider[]> {
+      return [...FAKE_CARD_PROVIDERS];
+    },
+
+    async createCardCheckout({ invoiceId, provider }): Promise<CardCheckout> {
       // No page to send the buyer to: the order page shows the dev:pay-crypto command instead.
       return {
         addressIn: fakeAddress(invoiceId),
         ipnToken: `fake-${invoiceId}`,
-        url: `https://checkout.invalid/pay?invoice=${invoiceId}`,
+        url: `https://checkout.invalid/pay?invoice=${invoiceId}&provider=${provider}`,
       };
     },
 

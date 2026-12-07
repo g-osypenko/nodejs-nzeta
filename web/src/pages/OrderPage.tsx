@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link, useParams } from 'react-router';
-import { api, describeError, type CryptoInvoice, type PaymentMethods } from '../api';
+import {
+  api,
+  describeError,
+  type CardOption,
+  type CryptoInvoice,
+  type PaymentMethods,
+} from '../api';
 import { useI18n } from '../i18n';
+import { CARD_LOGO_BOXES, CARD_LOGOS, NETWORK_LOGOS } from '../card-logos';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
@@ -69,8 +76,72 @@ function DevPay({
 }
 
 /**
- * Card first: the button opens the provider's page (Visa, Mastercard, Apple Pay, Google Pay…).
- * Once started, the order shows the card invoice and the same button opens the same page again.
+ * "PayPal (USA)" → PayPal, note USA. A part in brackets that is not a region names the service the
+ * buyer meets: "Stix (MoonPay)" → MoonPay, note Stix.
+ */
+function splitServiceName(full: string): { name: string; note: string | null } {
+  const { main, bracket } = splitBracket(full);
+  if (bracket === null) return { name: main, note: null };
+  return /^[A-Z/ ]+$/.test(bracket) ? { name: main, note: bracket } : { name: bracket, note: main };
+}
+
+/** "TRON (TRC-20)" → main TRON, bracket TRC-20. */
+function splitBracket(full: string): { main: string; bracket: string | null } {
+  const m = /^(.+?)\s*\(([^)]+)\)\s*$/.exec(full);
+  return m?.[1] && m[2] ? { main: m[1], bracket: m[2] } : { main: full, bracket: null };
+}
+
+/** A logo in the text colour; a plain card icon when asked, a monogram when there is no logo. */
+function ServiceLogo({
+  path,
+  box,
+  name,
+  cardIcon = false,
+}: {
+  path: string | undefined;
+  box?: string | undefined;
+  name: string;
+  cardIcon?: boolean;
+}): ReactElement {
+  if (path) {
+    return (
+      <svg
+        className={box ? 'service-logo wide' : 'service-logo'}
+        viewBox={box ?? '0 0 24 24'}
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d={path} fill="currentColor" />
+      </svg>
+    );
+  }
+  if (cardIcon) {
+    return (
+      <svg
+        className="service-logo"
+        viewBox="0 0 24 24"
+        aria-hidden="true"
+        focusable="false"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      >
+        <rect x="2.5" y="5" width="19" height="14" rx="2.5" />
+        <path d="M2.5 9.5h19M6 15h4" />
+      </svg>
+    );
+  }
+  return (
+    <span className="service-logo monogram" aria-hidden="true">
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/**
+ * Card first: one button; it opens a grid of payment services, each at its own price (the
+ * gateway's fee differs by service), and a tile opens that service's page. Once started, the order
+ * shows the card invoice and the buyer can choose again.
  */
 function CardPayment({
   orderId,
@@ -82,16 +153,25 @@ function CardPayment({
   onChanged: () => void;
 }): ReactElement {
   const { t } = useI18n();
-  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [options, setOptions] = useState<CardOption[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   // Fake provider: no page to open, the dev command is shown instead.
   const [fake, setFake] = useState<CryptoInvoice | null>(null);
+  const partial = (fake ?? current)?.status === 'PARTIAL';
 
-  const start = async (): Promise<void> => {
-    setBusy(true);
+  // The list (and its call to the gateway) only once the buyer chose to pay by card.
+  useEffect(() => {
+    if (!open || partial) return;
+    api.cardOptions(orderId).then(setOptions).catch(setFailure);
+  }, [open, orderId, partial]);
+
+  const start = async (provider: string): Promise<void> => {
+    setBusy(provider);
     setFailure(null);
     try {
-      const { url, invoice } = await api.cardPayment(orderId);
+      const { url, invoice } = await api.cardPayment(orderId, provider);
       if (invoice.address.startsWith('FAKE-')) {
         setFake(invoice);
         onChanged();
@@ -101,7 +181,7 @@ function CardPayment({
     } catch (e) {
       setFailure(e);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -123,10 +203,51 @@ function CardPayment({
   return (
     <div className="card-pay">
       {invoice && <p className="muted">{t.order.cardStarted(invoice.amount)}</p>}
-      <button type="button" className="button" disabled={busy} onClick={() => void start()}>
-        {invoice ? t.order.cardAgain : t.order.payByCard}
-      </button>
-      <p className="muted">{invoice ? t.order.waiting : t.order.cardNote}</p>
+      {!open ? (
+        <>
+          <button type="button" className="button" onClick={() => setOpen(true)}>
+            {invoice ? t.order.cardAgain : t.order.payByCard}
+          </button>
+          <p className="muted small">{t.order.cardNote}</p>
+        </>
+      ) : (
+        <>
+          <p>
+            <strong>{t.order.cardTitle}</strong>
+          </p>
+          <p className="muted small">{t.order.cardChoose}</p>
+          {options === null && failure === null && <p className="muted">{t.loading}</p>}
+          {options?.length === 0 && <p className="muted">{t.order.cardNone}</p>}
+          {options && options.length > 0 && (
+            <div className="service-grid">
+              {options.map((o) => {
+                const { name, note } = splitServiceName(o.name);
+                return (
+                  <button
+                    key={o.provider}
+                    type="button"
+                    className={`service-tile${busy === o.provider ? ' busy' : ''}`}
+                    disabled={busy !== null}
+                    aria-label={`${o.name}, $${o.amount}`}
+                    onClick={() => void start(o.provider)}
+                  >
+                    <ServiceLogo
+                      path={CARD_LOGOS[o.provider]}
+                      box={CARD_LOGO_BOXES[o.provider]}
+                      name={name}
+                      cardIcon={o.provider === 'creditcard'}
+                    />
+                    <span className="service-name">{name}</span>
+                    <span className="service-meta">
+                      {note && <>{note} · </>}${o.amount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
       {failure !== null && <p className="error">{describeError(failure, t.errors)}</p>}
       {invoice && <DevPay invoice={invoice} amount={invoice.amount} />}
     </div>
@@ -209,19 +330,28 @@ function CryptoPayment({
         <p className="muted">{t.order.pendingNote}</p>
       )}
       <p>{t.order.payWith}</p>
-      <div className="period-toggle" role="group" aria-label={t.order.payWith}>
-        {methods.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            aria-pressed={!expired && invoice?.method === m.id}
-            className={!expired && invoice?.method === m.id ? 'active' : ''}
-            disabled={busy !== null}
-            onClick={() => void choose(m.id)}
-          >
-            {t.order.networkNames[m.id] ?? m.network}
-          </button>
-        ))}
+      <div className="service-grid networks" role="group" aria-label={t.order.payWith}>
+        {methods.map((m) => {
+          const { main, bracket } = splitBracket(t.order.networkNames[m.id] ?? m.network);
+          const selected = !expired && invoice?.method === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={selected}
+              className={`service-tile${selected ? ' selected' : ''}${busy === m.id ? ' busy' : ''}`}
+              disabled={busy !== null}
+              onClick={() => void choose(m.id)}
+            >
+              <ServiceLogo path={NETWORK_LOGOS[m.id]} name={main} />
+              <span className="service-name">{main}</span>
+              <span className="service-meta">
+                {bracket && <>{bracket} · </>}
+                {m.token}
+              </span>
+            </button>
+          );
+        })}
       </div>
       {failure !== null && <p className="error">{describeError(failure, t.errors)}</p>}
       {invoice && !expired && (

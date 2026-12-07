@@ -79,9 +79,9 @@ const EnvSchema = z
     // Card payments: the hosted payment page opens on this host (our own domain, proxied to the
     // endpoint). Without it card payments are off.
     PAYGATE_CHECKOUT_DOMAIN: hostName('PAYGATE_CHECKOUT_DOMAIN').optional(),
-    // Share of a card payment the providers keep (PayGate 2–7 % + the card provider): the buyer
-    // pays it on top of the price (docs/product/payments.md).
-    PAYGATE_CARD_FEE_PERCENT: z.coerce.number().min(0).max(30).default(10),
+    // Estimated fee of the card service itself. PayGate states its own share per service (2–7 %);
+    // the buyer pays both on top of the price (docs/product/payments.md).
+    PAYGATE_CARD_PROVIDER_FEE_PERCENT: z.coerce.number().min(0).max(20).default(4),
     NODE_ENV: z.string().optional(),
   })
   .refine((env) => env.DATA_SOURCE === 'memory' || env.DATABASE_URL !== undefined, {
@@ -163,8 +163,8 @@ export interface AppConfig {
   /** Payment provider; `paygate` is set only for PayGate. */
   payments: {
     provider: 'fake' | 'paygate' | 'none';
-    /** Share of a card payment the buyer pays on top for the providers' fees, e.g. 0.1. */
-    cardFeeRate: number;
+    /** Estimated card service fee the buyer pays on top, besides the gateway's share, e.g. 0.04. */
+    cardProviderFeeRate: number;
     paygate: {
       apiDomain: string;
       callbackUrl: string;
@@ -207,7 +207,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     devLoginCode: e.DEV_LOGIN_CODE ?? null,
     payments: {
       provider: e.PAYMENTS_PROVIDER,
-      cardFeeRate: e.PAYGATE_CARD_FEE_PERCENT / 100,
+      cardProviderFeeRate: e.PAYGATE_CARD_PROVIDER_FEE_PERCENT / 100,
       paygate:
         e.PAYMENTS_PROVIDER === 'paygate' &&
         e.PAYGATE_API_DOMAIN !== undefined &&

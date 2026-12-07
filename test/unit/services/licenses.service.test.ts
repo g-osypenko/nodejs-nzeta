@@ -44,7 +44,7 @@ describe('licenses.service', () => {
     store = createMemoryStore();
     purchases = createMemoryPurchaseMailer(LINKS);
     svc = createLicensesService({
-      cardFeeRate: 0.1,
+      cardProviderFeeRate: 0.04,
       repo: createMemoryLicensesRepository(store),
       webhookSecret: SECRET,
       mailer: purchases.mailer,
@@ -504,27 +504,48 @@ describe('licenses.service', () => {
       expect(store.orders.get(inv.orderId)?.status).toBe('PENDING');
     });
 
-    describe('card (PayGate hosted page, paid out in USDC on Polygon)', () => {
+    describe('card (a service chosen on our site, paid out in USDC on Polygon)', () => {
       const startCard = (
         user: AuthUser,
         orderId: string,
+        provider = 'stripe',
       ): ReturnType<LicensesService['startCardPayment']> =>
-        runAs(user, () => svc.startCardPayment(orderId));
+        runAs(user, () => svc.startCardPayment(orderId, provider));
+      const options = (
+        user: AuthUser,
+        orderId: string,
+      ): ReturnType<LicensesService['cardOptions']> => runAs(user, () => svc.cardOptions(orderId));
 
-      it('price / 0.9 in USD; one card invoice per order, the same page when the buyer comes back', async () => {
+      it('options: each service at its own price, cheapest first; one below its minimum is left out', async () => {
         expect(svc.cardAvailable()).toBe(true);
+        const { order: o } = await order(alice, 'engine-monthly');
+        // MoonPay is missing: $12.09 is below its $15 minimum.
+        expect(await options(alice, o.id)).toEqual([
+          { provider: 'stripe', name: 'Stripe', amount: '11.71' }, // 11 / (1 − 2 % − 4 %)
+          { provider: 'applepay', name: 'Apple Pay', amount: '12.09' }, // 11 / (1 − 5 % − 4 %)
+        ]);
+        const { order: big } = await order(alice, 'ready-monthly', 'idem-big');
+        expect((await options(alice, big.id)).map((x) => [x.provider, x.amount])).toEqual([
+          ['stripe', '17.03'],
+          ['applepay', '17.59'], // same price: by name
+          ['moonpay', '17.59'],
+        ]);
+      });
+
+      it('one card invoice per order: the same service → the same page; another service reprices it', async () => {
         const { order: o } = await order(alice, 'engine-monthly');
         const first = await startCard(alice, o.id);
         expect(first.created).toBe(true);
         expect(first.invoice).toMatchObject({
           orderId: o.id,
           method: 'card',
-          amountDue: '12.23', // 11 / 0.9 = 12.222…, rounded up to a cent
+          amountDue: '11.71',
           addressIn: fakeAddress(first.invoice.id),
           status: 'AWAITING',
           secondsLeft: null, // no network fee in a card price: nothing to expire
         });
         expect(first.url).toContain(first.invoice.id);
+        expect(first.url).toContain('provider=stripe');
 
         const again = await startCard(alice, o.id);
         expect([again.created, again.invoice.id, again.url]).toEqual([
@@ -532,6 +553,13 @@ describe('licenses.service', () => {
           first.invoice.id,
           first.url,
         ]);
+        const apple = await startCard(alice, o.id, 'applepay');
+        expect([apple.created, apple.invoice.id, apple.invoice.amountDue]).toEqual([
+          false,
+          first.invoice.id,
+          '12.09',
+        ]);
+        expect(apple.url).toContain('provider=applepay');
         expect(store.cryptoInvoices.size).toBe(1);
         const shown = await runAs(alice, () => svc.getOrder(o.id));
         expect(shown.crypto).toMatchObject({ id: first.invoice.id, method: 'card' });
@@ -547,41 +575,59 @@ describe('licenses.service', () => {
         });
       });
 
-      it('paid at 80 % of the card total (after provider fees); less stays PARTIAL; a crypto coin is IGNORED', async () => {
+      it('paid at 80 % of the card total (after the service fee); less stays PARTIAL; a crypto coin is IGNORED', async () => {
         expect(CARD_MIN_PAID_RATIO).toBe(0.8);
         const { order: o } = await order(alice, 'engine-monthly');
-        const { invoice } = await startCard(alice, o.id); // 12.23 → threshold 9.784
+        const { invoice } = await startCard(alice, o.id); // 11.71 → threshold 9.368
         const card = { id: invoice.id, address: invoice.addressIn };
-        expect(await callback({ ...card, method: 'trc20_usdt' }, 'tx-0', '12.23')).toBe('IGNORED');
-        expect(await callback({ ...card, method: 'polygon_usdc' }, 'tx-1', '9.78')).toBe('PARTIAL');
+        expect(await callback({ ...card, method: 'trc20_usdt' }, 'tx-0', '11.71')).toBe('IGNORED');
+        expect(await callback({ ...card, method: 'polygon_usdc' }, 'tx-1', '9.36')).toBe('PARTIAL');
         expect(store.orders.get(o.id)?.status).toBe('PENDING');
-        expect(await callback({ ...card, method: 'polygon_usdc' }, 'tx-2', '0.004')).toBe('PAID');
+        expect(await callback({ ...card, method: 'polygon_usdc' }, 'tx-2', '0.008')).toBe('PAID');
         expect(store.orders.get(o.id)?.status).toBe('PAID');
 
         const [letter] = purchases.outbox;
         expect(letter?.receipt.crypto).toEqual({
           method: 'card',
-          amountDue: '12.23',
-          received: '9.784',
+          amountDue: '11.71',
+          received: '9.368',
         });
-        expect(letter?.text).toContain('Paid: $12.23 by card');
-        expect(letter?.text).toContain('Оплачено: $12.23 карткою');
+        expect(letter?.text).toContain('Paid: $11.71 by card');
+        expect(letter?.text).toContain('Оплачено: $11.71 карткою');
       });
 
-      it("guards: someone else's order, anonymous, partly paid in crypto, already paid", async () => {
+      it('guards: unknown service or one below its minimum, someone else, anonymous, already paid', async () => {
         const { order: o } = await order(alice);
+        expect(await codeOf(startCard(alice, o.id, 'paypal'))).toBe('PAYMENT_METHOD_UNAVAILABLE');
+        expect(await codeOf(startCard(alice, o.id, 'moonpay'))).toBe('PAYMENT_METHOD_UNAVAILABLE');
         expect(await codeOf(startCard(bob, o.id))).toBe('NOT_FOUND');
-        expect(await codeOf(runAs(null, () => svc.startCardPayment(o.id)))).toBe('UNAUTHENTICATED');
+        expect(await codeOf(options(bob, o.id))).toBe('NOT_FOUND');
+        expect(await codeOf(runAs(null, () => svc.startCardPayment(o.id, 'stripe')))).toBe(
+          'UNAUTHENTICATED',
+        );
+
+        const { order: paid } = await order(alice, 'engine-monthly', 'idem-paid');
+        await pay(paid.id);
+        expect(await codeOf(startCard(alice, paid.id))).toBe('ORDER_NOT_PAYABLE');
+        expect(await codeOf(options(alice, paid.id))).toBe('ORDER_NOT_PAYABLE');
+        expect([...store.cryptoInvoices.values()].filter((i) => i.method === 'card')).toEqual([]);
+      });
+
+      it('money arrived on any invoice → no new card charge (crypto: the rest to the address; card: support)', async () => {
+        const { order: o } = await order(alice);
         const { invoice } = await runAs(alice, () => svc.createCryptoInvoice(o.id, 'trc20_usdt'));
         expect(await callback({ ...invoice, address: invoice.addressIn }, 'tx-part', '5')).toBe(
           'PARTIAL',
         );
         expect(await codeOf(startCard(alice, o.id))).toBe('ORDER_PARTLY_PAID');
 
-        const { order: paid } = await order(alice, 'engine-monthly', 'idem-paid');
-        await pay(paid.id);
-        expect(await codeOf(startCard(alice, paid.id))).toBe('ORDER_NOT_PAYABLE');
-        expect([...store.cryptoInvoices.values()].filter((i) => i.method === 'card')).toEqual([]);
+        const { order: c } = await order(alice, 'engine-monthly', 'idem-card');
+        const started = await startCard(alice, c.id);
+        const card = { id: started.invoice.id, address: started.invoice.addressIn };
+        expect(await callback({ ...card, method: 'polygon_usdc' }, 'tx-c', '5')).toBe('PARTIAL');
+        expect(await codeOf(startCard(alice, c.id, 'applepay'))).toBe('ORDER_PARTLY_PAID');
+        expect(await codeOf(options(alice, c.id))).toBe('ORDER_PARTLY_PAID');
+        expect(store.cryptoInvoices.get(started.invoice.id)?.amountDue).toBe('11.71');
       });
     });
 
@@ -634,7 +680,7 @@ describe('licenses.service', () => {
 
       it('a mailer that fails does not undo the payment: the provider still gets PAID', async () => {
         svc = createLicensesService({
-          cardFeeRate: 0.1,
+          cardProviderFeeRate: 0.04,
           repo: createMemoryLicensesRepository(store),
           webhookSecret: SECRET,
           payments: createFakePaymentProvider(SECRET),
@@ -661,7 +707,7 @@ describe('licenses.service', () => {
         now = T0;
         feeCents = 1;
         svc = createLicensesService({
-          cardFeeRate: 0.1,
+          cardProviderFeeRate: 0.04,
           repo: createMemoryLicensesRepository(store),
           webhookSecret: SECRET,
           mailer: purchases.mailer,
@@ -890,7 +936,7 @@ describe('licenses.service', () => {
 
   it('the development webhook is off without the fake provider (webhookSecret null): FORBIDDEN, order stays', async () => {
     svc = createLicensesService({
-      cardFeeRate: 0.1,
+      cardProviderFeeRate: 0.04,
       repo: createMemoryLicensesRepository(store),
       webhookSecret: null,
       mailer: purchases.mailer,
@@ -904,7 +950,7 @@ describe('licenses.service', () => {
   describe('payments switched off (PAYMENTS_PROVIDER=none)', () => {
     beforeEach(() => {
       svc = createLicensesService({
-        cardFeeRate: 0.1,
+        cardProviderFeeRate: 0.04,
         repo: createMemoryLicensesRepository(store),
         webhookSecret: SECRET,
         mailer: purchases.mailer,
@@ -916,7 +962,10 @@ describe('licenses.service', () => {
       expect(svc.cryptoMethods()).toEqual([]);
       expect(svc.cardAvailable()).toBe(false);
       const { order: o } = await order(alice);
-      expect(await codeOf(runAs(alice, () => svc.startCardPayment(o.id)))).toBe(
+      expect(await codeOf(runAs(alice, () => svc.startCardPayment(o.id, 'stripe')))).toBe(
+        'PAYMENT_METHOD_UNAVAILABLE',
+      );
+      expect(await codeOf(runAs(alice, () => svc.cardOptions(o.id)))).toBe(
         'PAYMENT_METHOD_UNAVAILABLE',
       );
       expect(await codeOf(runAs(alice, () => svc.createCryptoInvoice(o.id, 'trc20_usdt')))).toBe(

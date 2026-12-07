@@ -67,7 +67,10 @@ export function toCryptoMethodDto(id: string): CryptoMethodDto {
   return { id, network: network.toUpperCase(), token: token.toUpperCase() };
 }
 
-/** POST /orders/:id/card: the provider's page to send the buyer to, and the card invoice. */
+/** POST /orders/:id/card: the card service chosen from GET /orders/:id/card-providers. */
+export const CardPaymentBody = z.object({ provider: z.string().min(1).max(32) });
+
+/** POST /orders/:id/card: the card service's page to send the buyer to, and the card invoice. */
 export interface CardPaymentDto {
   url: string;
   invoice: CryptoInvoiceDto;

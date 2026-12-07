@@ -8,6 +8,7 @@ import {
   toAdminOrderDetailsDto,
   toAdminOrderDto,
   AdminUsersQuery,
+  CardPaymentBody,
   CryptoInvoiceBody,
   CreateOrderBody,
   IdempotencyKeyHeader,
@@ -59,9 +60,16 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
       crypto: licenses.cryptoMethods().map(toCryptoMethodDto),
     }));
 
+    /** Card services for this order, cheapest first, each at its own price. */
+    app.get('/orders/:id/card-providers', async (request) => {
+      const { id } = IdParams.parse(request.params);
+      return licenses.cardOptions(id);
+    });
+
     app.post('/orders/:id/card', { config: { rateLimit: INVOICES } }, async (request, reply) => {
       const { id } = IdParams.parse(request.params);
-      const { invoice, url, created } = await licenses.startCardPayment(id);
+      const { provider } = CardPaymentBody.parse(request.body);
+      const { invoice, url, created } = await licenses.startCardPayment(id, provider);
       return reply.code(created ? 201 : 200).send({ url, invoice: toCryptoInvoiceDto(invoice) });
     });
 
