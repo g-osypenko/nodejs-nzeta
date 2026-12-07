@@ -107,6 +107,8 @@ const uk = {
     pending: 'очікує оплати',
     pendingNote: 'Оберіть мережу USDT: покажемо адресу й точну суму. Ключ з’явиться тут сам.',
     payWith: 'Оплатити USDT у мережі',
+    paymentsOff:
+      'Оплата тимчасово недоступна. Замовлення збережено: поверніться сюди трохи згодом.',
     networkNames: {
       trc20_usdt: 'TRON (TRC-20)',
       bep20_usdt: 'BNB Chain (BEP-20)',
@@ -266,6 +268,8 @@ const en: Messages = {
     pendingNote:
       'Choose a USDT network: we will show the address and the exact amount. Your key will appear here.',
     payWith: 'Pay USDT on',
+    paymentsOff:
+      'Payments are temporarily unavailable. Your order is saved: come back a bit later.',
     networkNames: {
       trc20_usdt: 'TRON (TRC-20)',
       bep20_usdt: 'BNB Chain (BEP-20)',

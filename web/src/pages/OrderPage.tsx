@@ -47,6 +47,7 @@ function CryptoPayment({ orderId }: { orderId: string }): ReactElement {
   };
 
   const network = invoice ? (t.order.networkNames[invoice.method] ?? invoice.method) : '';
+  if (methods?.length === 0) return <p className="muted">{t.order.paymentsOff}</p>;
   return (
     <div className="crypto-pay">
       <p className="muted">{t.order.pendingNote}</p>

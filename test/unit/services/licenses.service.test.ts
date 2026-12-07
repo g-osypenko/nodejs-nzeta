@@ -4,6 +4,7 @@ import {
   fakeAddress,
   signFakeCallback,
 } from '../../../src/modules/licenses/licenses.payments.fake.js';
+import { createDisabledPaymentProvider } from '../../../src/modules/licenses/licenses.payments.none.js';
 import { createMemoryLicensesRepository } from '../../../src/modules/licenses/licenses.repository.memory.js';
 import {
   createLicensesService,
@@ -491,6 +492,38 @@ describe('licenses.service', () => {
       expect(await callback({ ...inv, address: 'FAKE-other' }, 'tx-a', '11.13')).toBe('IGNORED');
       expect(store.cryptoReceipts.size).toBe(0);
       expect(store.orders.get(inv.orderId)?.status).toBe('PENDING');
+    });
+  });
+
+  describe('payments switched off (PAYMENTS_PROVIDER=none)', () => {
+    beforeEach(() => {
+      svc = createLicensesService({
+        repo: createMemoryLicensesRepository(store),
+        webhookSecret: SECRET,
+        payments: createDisabledPaymentProvider(),
+      });
+    });
+
+    it('offers no network, creates no invoice, credits no callback', async () => {
+      expect(svc.cryptoMethods()).toEqual([]);
+      const { order: o } = await order(alice);
+      expect(await codeOf(runAs(alice, () => svc.createCryptoInvoice(o.id, 'trc20_usdt')))).toBe(
+        'PAYMENT_METHOD_UNAVAILABLE',
+      );
+      const params = `invoice=${o.id}&coin=trc20_usdt&txid_in=tx&address_in=a&value_coin=99`;
+      expect(
+        await codeOf(
+          runAs(null, () =>
+            svc.handleCryptoCallback({
+              rawQuery: params,
+              signature: signFakeCallback(SECRET, params),
+              keyId: undefined,
+            }),
+          ),
+        ),
+      ).toBe('FORBIDDEN');
+      expect(store.cryptoInvoices.size).toBe(0);
+      expect(store.orders.get(o.id)?.status).toBe('PENDING');
     });
   });
 });

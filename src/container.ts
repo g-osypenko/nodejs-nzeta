@@ -30,6 +30,7 @@ import {
 } from './modules/licenses/licenses.service.js';
 import { createFakePaymentProvider } from './modules/licenses/licenses.payments.fake.js';
 import type { PaymentProvider } from './modules/licenses/licenses.payments.js';
+import { createDisabledPaymentProvider } from './modules/licenses/licenses.payments.none.js';
 import { createPayGateProvider } from './modules/licenses/licenses.payments.paygate.js';
 import type { LoaderRepository } from './modules/loader/loader.repository.js';
 import { createMemoryLoaderRepository } from './modules/loader/loader.repository.memory.js';
@@ -137,7 +138,9 @@ export async function createContainer(config: AppConfig): Promise<Container> {
   // Crypto payments: the fake provider signs with WEBHOOK_SECRET (config forbids it in production).
   const payments: PaymentProvider = config.payments.paygate
     ? createPayGateProvider(config.payments.paygate)
-    : createFakePaymentProvider(config.webhookSecret);
+    : config.payments.provider === 'none'
+      ? createDisabledPaymentProvider()
+      : createFakePaymentProvider(config.webhookSecret);
 
   const services: Services = {
     auth: createAppAuth({

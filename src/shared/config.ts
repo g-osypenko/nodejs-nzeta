@@ -28,8 +28,9 @@ const EnvSchema = z
       .string()
       .regex(/^\d{6,8}$/, 'DEV_LOGIN_CODE must be 6-8 digits')
       .optional(),
-    // Crypto payments (docs/product/payments.md): fake = development addresses, never in production.
-    PAYMENTS_PROVIDER: z.enum(['fake', 'paygate']).default('fake'),
+    // Crypto payments (docs/product/payments.md): fake = development addresses, never in production;
+    // none = no way to pay (a production image before PayGate is configured).
+    PAYMENTS_PROVIDER: z.enum(['fake', 'paygate', 'none']).default('fake'),
     PAYGATE_API_DOMAIN: z.string().min(1).optional(),
     PAYGATE_CALLBACK_URL: z.url().optional(),
     PAYGATE_CALLBACK_SECRET: z
@@ -107,9 +108,9 @@ export interface AppConfig {
   loginCodeTtlMinutes: number;
   /** Development only: the fixed value of every sign-in code; `null` = random codes. */
   devLoginCode: string | null;
-  /** Crypto payment provider; `paygate` is null for the fake one. */
+  /** Crypto payment provider; `paygate` is set only for PayGate. */
   payments: {
-    provider: 'fake' | 'paygate';
+    provider: 'fake' | 'paygate' | 'none';
     paygate: {
       apiDomain: string;
       callbackUrl: string;
