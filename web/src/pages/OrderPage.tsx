@@ -440,8 +440,14 @@ export function OrderPage(): ReactElement {
       {order && (
         <div className="card">
           <p>
-            {t.order.summary} <strong>{t.plans.names[order.planId] ?? order.planId}</strong> ·{' '}
-            {formatPrice(order.amountCents)} · {t.order.created} {formatDate(order.createdAt)}
+            {t.order.summary} <strong>{t.plans.names[order.planId] ?? order.planId}</strong>
+            {order.model && (
+              <>
+                {' '}
+                · {t.order.model} <strong>{order.model}</strong>
+              </>
+            )}{' '}
+            · {formatPrice(order.amountCents)} · {t.order.created} {formatDate(order.createdAt)}
           </p>
           {order.status === 'PENDING' && (
             <>

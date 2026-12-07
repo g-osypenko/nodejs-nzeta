@@ -4,6 +4,7 @@ import type {
   CryptoInvoiceRow,
   LicenseRow,
   LicenseTier,
+  ReadyModel,
   OrderRow,
   PlanRow,
 } from '../../shared/db/rows.js';
@@ -60,11 +61,12 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
     userId: string | null,
     orderId: string | null,
     tier: LicenseTier,
+    model: ReadyModel | null,
     durationDays: number,
-    generateKey: (tier: LicenseTier) => string,
+    generateKey: (tier: LicenseTier, model: ReadyModel | null) => string,
   ): LicenseRow => {
-    let key = generateKey(tier);
-    while (keyExists(key)) key = generateKey(tier);
+    let key = generateKey(tier, model);
+    while (keyExists(key)) key = generateKey(tier, model);
     const row: LicenseRow = {
       id: randomUUID(),
       key,
@@ -73,6 +75,7 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       userId,
       orderId,
       tier,
+      model,
       durationDays,
       activatedAt: null,
       expiresAt: null,
@@ -144,6 +147,7 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         order.userId,
         order.id,
         plan.tier,
+        order.model,
         plan.durationDays,
         generateKey,
       );
@@ -228,6 +232,7 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         order.userId,
         order.id,
         plan.tier,
+        order.model,
         plan.durationDays,
         generateKey,
       );
@@ -396,7 +401,8 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
     async issueLicense({ userId, tier, durationDays, generateKey }) {
       // Same FK invariant as licenses.user_id REFERENCES users (spec.md §4.10).
       if (userId !== null && !store.users.has(userId)) throw notFound('User');
-      return insertLicense(userId, null, tier, durationDays, generateKey);
+      // Issued by an admin: no ready model, the key keeps the product prefix.
+      return insertLicense(userId, null, tier, null, durationDays, generateKey);
     },
 
     async banLicense(id) {

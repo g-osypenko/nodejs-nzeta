@@ -40,8 +40,8 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
 
     app.post('/orders', { config: { rateLimit: ORDERS } }, async (request, reply) => {
       const key = IdempotencyKeyHeader.parse(request.headers['idempotency-key']);
-      const { planId } = CreateOrderBody.parse(request.body);
-      const { order, created } = await licenses.createOrder(planId, key);
+      const { planId, model } = CreateOrderBody.parse(request.body);
+      const { order, created } = await licenses.createOrder(planId, key, model ?? null);
       return reply.code(created ? 201 : 200).send(toOrderDto(order));
     });
 

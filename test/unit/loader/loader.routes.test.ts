@@ -49,8 +49,13 @@ describe('loader routes — response shape', () => {
   it('serialises expires_at as ISO string, or null when the service has no expiry', async () => {
     const expiresAt = new Date('2030-01-02T03:04:05.000Z');
     const results = [
-      { action: 'BOUND' as const, tier: 'READY_ENGINE' as const, expiresAt },
-      { action: 'AUTHENTICATED' as const, tier: 'READY_ENGINE' as const, expiresAt: null },
+      { action: 'BOUND' as const, tier: 'READY_ENGINE' as const, model: 'OW' as const, expiresAt },
+      {
+        action: 'AUTHENTICATED' as const,
+        tier: 'READY_ENGINE' as const,
+        model: null,
+        expiresAt: null,
+      },
     ];
     const app = fastify();
     await app.register(loaderRoutes({ handshake: async () => results.shift() ?? results[0]! }));
@@ -63,12 +68,14 @@ describe('loader routes — response shape', () => {
       status: 'OK',
       action: 'BOUND',
       tier: 'READY_ENGINE',
+      model: 'OW',
       expires_at: '2030-01-02T03:04:05.000Z',
     });
     expect(second.json()).toEqual({
       status: 'OK',
       action: 'AUTHENTICATED',
       tier: 'READY_ENGINE',
+      model: null,
       expires_at: null,
     });
     await app.close();

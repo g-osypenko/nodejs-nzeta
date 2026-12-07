@@ -66,7 +66,6 @@ const uk = {
     readyIncludes:
       'З Ready Engine ви отримуєте 1 готову кастомну модель і можливість завантажувати власні.',
     pickModel: 'Оберіть 1 модель, яка ввійде в покупку:',
-    modelName: (n: number): string => `Модель ${n}`,
     modelSoon: 'скоро',
     engineOnly:
       'Ви купуєте лише Engine, без готових кастомних моделей: свої моделі доведеться принести самостійно.',
@@ -112,6 +111,7 @@ const uk = {
   order: {
     title: 'Замовлення',
     summary: 'Тариф',
+    model: 'модель',
     created: 'створено',
     pending: 'очікує оплати',
     payByCard: 'Оплатити карткою',
@@ -259,7 +259,6 @@ const en: Messages = {
     readyIncludes:
       'With Ready Engine you get 1 ready custom model and the ability to upload your own.',
     pickModel: 'Select 1 model to be included:',
-    modelName: (n) => `Model ${n}`,
     modelSoon: 'coming soon',
     engineOnly:
       "You are buying Engine only, without any ready custom models: you'll have to bring your own.",
@@ -305,6 +304,7 @@ const en: Messages = {
   order: {
     title: 'Order',
     summary: 'Plan',
+    model: 'model',
     created: 'created',
     pending: 'awaiting payment',
     payByCard: 'Pay by card',

@@ -23,6 +23,7 @@ describe('memory loader repository', () => {
       hwid: 'HWID-0001',
       status: 'ACTIVE',
       tier: 'ENGINE',
+      model: null,
       expiresAt: null,
     });
     expect(await repo.findByKey('APP-0000-0000-0000')).toBeNull();
@@ -36,6 +37,7 @@ describe('memory loader repository', () => {
       hwid: 'HWID-0001',
       status: 'ACTIVE',
       tier: 'ENGINE',
+      model: null,
       expiresAt: new Date(now.getTime() + 7 * DAY_MS),
     });
     expect(store.licenses.get(license.id)?.activatedAt).toEqual(now);
