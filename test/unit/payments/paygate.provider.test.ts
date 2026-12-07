@@ -88,8 +88,19 @@ describe('PayGate provider', () => {
     expect(PAYGATE_CALLBACK_KEY_V1).toContain('BEGIN PUBLIC KEY');
   });
 
-  it('offers only networks with a payout wallet: EVM covers BEP20 and Polygon', () => {
-    expect(provider().cryptoMethods()).toEqual(['trc20_usdt', 'bep20_usdt', 'polygon_usdt']);
+  it('offers only networks with a payout wallet: EVM covers BEP20 and Polygon, USDT and USDC', () => {
+    expect(provider().cryptoMethods()).toEqual([
+      'trc20_usdt',
+      'bep20_usdt',
+      'bep20_usdc',
+      'polygon_usdt',
+      'polygon_usdc',
+    ]);
+    expect(
+      provider({
+        wallets: { sol: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU' },
+      }).cryptoMethods(),
+    ).toEqual(['sol_usdt', 'sol_usdc']);
     expect(provider({ wallets: { ton: 'UQ'.padEnd(48, 'A') } }).cryptoMethods()).toEqual([
       'ton_usdt',
     ]);
@@ -374,7 +385,7 @@ describe('PayGate provider', () => {
       ).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
     });
 
-    it('verifyCallback: USDC on Polygon to our EVM wallet is CONFIRMED only when card is on', async () => {
+    it('verifyCallback: USDC on Polygon to our EVM wallet is CONFIRMED (card or crypto); no EVM wallet → rejected', async () => {
       const usdc = paid({
         coin: 'polygon_usdc',
         address_in: '0xPolygonDeposit',
@@ -384,9 +395,13 @@ describe('PayGate provider', () => {
       expect(
         await provider({ checkoutDomain: CHECKOUT }).verifyCallback(signedCallback(usdc)),
       ).toMatchObject({ kind: 'CONFIRMED', coin: 'polygon_usdc', valueCoin: '11.02' });
+      // polygon_usdc is a crypto method too: the EVM wallet alone is enough.
       expect(await provider().verifyCallback(signedCallback(usdc))).toMatchObject({
-        reason: 'unexpected_coin',
+        kind: 'CONFIRMED',
       });
+      expect(
+        await provider({ wallets: { tron: TRON } }).verifyCallback(signedCallback(usdc)),
+      ).toMatchObject({ reason: 'unexpected_coin' });
     });
   });
 

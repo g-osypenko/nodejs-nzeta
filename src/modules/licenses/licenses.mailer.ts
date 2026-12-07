@@ -27,9 +27,16 @@ export interface PurchaseLinks {
 const NETWORKS: Record<string, string> = {
   trc20_usdt: 'TRON (TRC-20)',
   bep20_usdt: 'BNB Chain (BEP-20)',
+  bep20_usdc: 'BNB Chain (BEP-20)',
   polygon_usdt: 'Polygon',
+  polygon_usdc: 'Polygon',
+  sol_usdt: 'Solana',
+  sol_usdc: 'Solana',
   ton_usdt: 'TON',
 };
+
+/** "sol_usdc" → "USDC": the token part of a provider coin id. */
+const tokenOf = (method: string): string => (method.split('_')[1] ?? 'usdt').toUpperCase();
 
 /** "2026-12-07 12:00 UTC": buyers are everywhere, the letter does not guess a time zone. */
 const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
@@ -41,7 +48,7 @@ export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): 
   // A card payment reaches us after the provider's fee: the buyer was charged the amount due.
   const card = r.crypto?.method === CARD_METHOD;
   const paidCrypto = r.crypto
-    ? `${r.crypto.received} USDT, ${NETWORKS[r.crypto.method] ?? r.crypto.method}`
+    ? `${r.crypto.received} ${tokenOf(r.crypto.method)}, ${NETWORKS[r.crypto.method] ?? r.crypto.method}`
     : `$${centsToDecimal(r.priceCents)}`;
   const paidEn = card ? `$${r.crypto?.amountDue ?? ''} by card` : paidCrypto;
   const paidUk = card ? `$${r.crypto?.amountDue ?? ''} карткою` : paidCrypto;

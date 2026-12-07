@@ -44,10 +44,14 @@ export const PAYGATE_CALLBACK_KEY_V1 =
   'TwIDAQAB\n' +
   '-----END PUBLIC KEY-----\n';
 
-/** Payout wallets by address family: EVM (0x…) serves BEP20 and Polygon, TRON T…, TON UQ…/EQ…. */
+/**
+ * Payout wallets by address family: EVM (0x…) serves BEP20 and Polygon, TRON T…, Solana base58,
+ * TON UQ…/EQ….
+ */
 export interface PayGateWallets {
   evm?: string | undefined;
   tron?: string | undefined;
+  sol?: string | undefined;
   ton?: string | undefined;
 }
 
@@ -75,7 +79,11 @@ export interface PayGateDeps {
 const FAMILY: Record<CryptoMethod, keyof PayGateWallets> = {
   trc20_usdt: 'tron',
   bep20_usdt: 'evm',
+  bep20_usdc: 'evm',
   polygon_usdt: 'evm',
+  polygon_usdc: 'evm',
+  sol_usdt: 'sol',
+  sol_usdc: 'sol',
   ton_usdt: 'ton',
 };
 
