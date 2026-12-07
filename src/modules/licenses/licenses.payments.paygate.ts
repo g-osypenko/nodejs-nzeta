@@ -7,6 +7,7 @@ import {
   parseQuery,
   type CallbackVerdict,
   type CardCheckout,
+  type CardProvider,
   type CryptoDeposit,
   type CryptoMethod,
   type PaymentProvider,
@@ -20,9 +21,11 @@ import {
  *
  * - Deposit: GET https://{apiDomain}/crypto/{chain}/{ticker}/wallet.php?address=…&callback=…
  * - Fee:     GET https://{apiDomain}/crypto/{chain}/{ticker}/fees.php → estimated_cost_currency.USD
- * - Card:    GET https://{apiDomain}/control/wallet.php?address=…&callback=… (src/card.ts), then the
- *   buyer pays on https://{checkoutDomain}/pay.php?address=…&amount=…&email=…&currency=USD; the
- *   money arrives as USDC on Polygon to the EVM wallet, after the card provider's fee.
+ * - Card:    GET https://{apiDomain}/control/provider-status → card services with their fees and
+ *   minimums; GET https://{apiDomain}/control/wallet.php?address=…&callback=… (src/card.ts), then
+ *   the buyer goes straight to the chosen service: https://{checkoutDomain}/process-payment.php
+ *   ?address=…&amount=…&provider=…&email=…&currency=USD. The money arrives as USDC on Polygon to
+ *   the EVM wallet, after the card service's fee.
  * - Callback: GET {callbackUrl}?invoice=…&token=…&value_coin=…&coin=…&txid_in=…&address_in=…
  *   signed with RSA-SHA256 over "{callbackUrl}?{raw query}" (headers X-PayGate-Signature,
  *   X-PayGate-Key-Id). The token (HMAC of the invoice id) proves our server issued that callback URL;
@@ -65,6 +68,8 @@ export interface PayGateDeps {
   publicKeys?: Record<string, string>;
   fetch?: typeof fetch;
   timeoutMs?: number;
+  /** Clock for the card services cache; tests pass their own. */
+  now?: () => number;
 }
 
 const FAMILY: Record<CryptoMethod, keyof PayGateWallets> = {
@@ -78,6 +83,54 @@ const FAMILY: Record<CryptoMethod, keyof PayGateWallets> = {
 const PAYGATE_CRYPTO_FEE = 0.01;
 /** The SDK's rule: what reached our wallet must be at least 90 % of what was forwarded. */
 const MIN_PAYOUT_SHARE = 0.9;
+
+/** The card services list changes rarely: asked again after 10 minutes. */
+const CARD_PROVIDERS_TTL_MS = 10 * 60_000;
+/**
+ * Minimum in USD per unit of the currency a service states its minimum in. Rounded up (EUR, GBP) so
+ * a price that clears it surely clears the real minimum; a currency not listed hides the service.
+ */
+const MINIMUM_IN_USD: Record<string, number> = { USD: 1, EUR: 1.2, GBP: 1.4, CAD: 1 };
+
+/**
+ * control/provider-status → services that are "active" ("unstable" ones are hidden), with the
+ * gateway's share parsed from "5% + Provider". An entry that does not fit is skipped, not guessed.
+ */
+export function parseCardProviders(data: Record<string, unknown>): CardProvider[] {
+  const list: unknown[] = Array.isArray(data['providers']) ? data['providers'] : [];
+  const result: CardProvider[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const p = item as Record<string, unknown>;
+    const id = p['id'];
+    const name = p['provider_name'];
+    const fee = /^\s*(\d{1,2}(?:\.\d+)?)\s*%/.exec(String(p['fees']));
+    const perUnit = MINIMUM_IN_USD[String(p['minimum_currency']).toUpperCase()];
+    const minimum = Number(p['minimum_amount']);
+    if (
+      p['status'] !== 'active' ||
+      typeof id !== 'string' ||
+      !/^[a-z0-9_-]{1,32}$/i.test(id) ||
+      typeof name !== 'string' ||
+      name.trim() === '' ||
+      fee?.[1] === undefined ||
+      perUnit === undefined ||
+      !Number.isFinite(minimum) ||
+      minimum < 0
+    ) {
+      continue;
+    }
+    const feeRate = Number(fee[1]) / 100;
+    if (feeRate >= 0.3) continue;
+    result.push({
+      id,
+      name: name.trim().slice(0, 64),
+      feeRate,
+      minimumUsd: Math.ceil(minimum * perUnit * 100) / 100,
+    });
+  }
+  return result;
+}
 
 /** "trc20_usdt" → "trc20/usdt": the form used in API paths. */
 const coinPath = (method: CryptoMethod): string => method.replace('_', '/');
@@ -115,6 +168,8 @@ function payoutShare(addressOut: string | undefined, wallet: string): number {
 export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
   const doFetch = deps.fetch ?? fetch;
   const timeoutMs = deps.timeoutMs ?? 15_000;
+  const now = deps.now ?? Date.now;
+  let cardProvidersCache: { at: number; list: CardProvider[] } | null = null;
   const callbackBase = deps.callbackUrl.replace(/[?#].*$/, '');
   const keys = new Map<string, KeyObject>(
     Object.entries(deps.publicKeys ?? { v1: PAYGATE_CALLBACK_KEY_V1 }).map(([id, pem]) => [
@@ -210,7 +265,25 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
       return cardWallet !== undefined;
     },
 
-    async createCardCheckout({ invoiceId, amountUsd, email }): Promise<CardCheckout> {
+    async cardProviders(): Promise<CardProvider[]> {
+      if (cardWallet === undefined) return [];
+      const cached = cardProvidersCache;
+      if (cached && now() - cached.at < CARD_PROVIDERS_TTL_MS) return cached.list;
+      try {
+        const list = parseCardProviders(await get('control/provider-status', {}));
+        cardProvidersCache = { at: now(), list };
+        return list;
+      } catch (err) {
+        // A stale list beats no card payments: fees and minimums change rarely.
+        if (cached) {
+          logger.warn({ ageMs: now() - cached.at }, 'paygate card services: using the last list');
+          return cached.list;
+        }
+        throw err;
+      }
+    },
+
+    async createCardCheckout({ invoiceId, amountUsd, email, provider }): Promise<CardCheckout> {
       if (cardWallet === undefined || deps.checkoutDomain === undefined) {
         throw new Error('card payments are not configured');
       }
@@ -238,15 +311,14 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
       const query = [
         `address=${encodedLink}`,
         `amount=${encodeURIComponent(amountUsd)}`,
+        `provider=${encodeURIComponent(provider)}`,
         `email=${encodeURIComponent(email)}`,
         'currency=USD',
-        // The hosted page builds its links on `domain` (SDK paymentUrl).
-        `domain=${encodeURIComponent(deps.checkoutDomain)}`,
       ].join('&');
       return {
         addressIn: polygon,
         ipnToken: typeof created['ipn_token'] === 'string' ? created['ipn_token'] : '',
-        url: `https://${deps.checkoutDomain}/pay.php?${query}`,
+        url: `https://${deps.checkoutDomain}/process-payment.php?${query}`,
       };
     },
 

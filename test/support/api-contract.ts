@@ -559,7 +559,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(String(paidOrder['licenseKey'])).toMatch(/^RE-/);
       });
 
-      it('card: methods list card first → page with price / 0.9 → USDC on Polygon → PAID', async () => {
+      it('card: services with own prices → the chosen service page → USDC on Polygon → PAID', async () => {
         const methods = (await call('GET', '/api/v1/payments/methods')).json<Json>();
         expect(methods['card']).toBe(true);
         expect((methods['crypto'] as Json[]).map((m) => m['id'])).toContain('trc20_usdt');
@@ -571,21 +571,34 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
             headers: { 'idempotency-key': randomUUID() },
           }),
         );
+        const services = await call('GET', `/api/v1/orders/${String(order['id'])}/card-providers`, {
+          token,
+        });
+        expect(body(services)).toEqual([
+          { provider: 'stripe', name: 'Stripe', amount: '11.71' },
+          { provider: 'applepay', name: 'Apple Pay', amount: '12.09' },
+        ]);
         const url = `/api/v1/orders/${String(order['id'])}/card`;
-        const started = await call('POST', url, { token });
+        const started = await call('POST', url, { token, body: { provider: 'applepay' } });
         expect(started.statusCode).toBe(201);
         const card = body(started);
         const invoice = card['invoice'] as Json;
-        expect(invoice).toMatchObject({ method: 'card', amount: '12.23', status: 'AWAITING' });
-        expect(String(card['url'])).toMatch(/^https:\/\//);
-        const again = await call('POST', url, { token });
+        expect(invoice).toMatchObject({ method: 'card', amount: '12.09', status: 'AWAITING' });
+        expect(String(card['url'])).toMatch(/^https:\/\/.*provider=applepay/);
+        const again = await call('POST', url, { token, body: { provider: 'applepay' } });
         expect([again.statusCode, (body(again)['invoice'] as Json)['id']]).toEqual([
           200,
           invoice['id'],
         ]);
-        expect(code(await call('POST', url, { token: adminToken }))).toBe('NOT_FOUND');
+        expect(code(await call('POST', url, { token, body: { provider: 'moonpay' } }))).toBe(
+          'PAYMENT_METHOD_UNAVAILABLE',
+        );
+        expect(code(await call('POST', url, { token, body: {} }))).toBe('VALIDATION_ERROR');
+        expect(
+          code(await call('POST', url, { token: adminToken, body: { provider: 'applepay' } })),
+        ).toBe('NOT_FOUND');
 
-        // Arrives after the card provider's fee: 80 % of 12.23 is enough.
+        // Arrives after the card service's fee: 80 % of 12.09 is enough.
         const paidCall = await pay({ ...invoice, method: 'polygon_usdc' }, 'tx-card', '10.5');
         expect([paidCall.statusCode, paidCall.body]).toEqual([200, 'ok']);
         const paidOrder = body(

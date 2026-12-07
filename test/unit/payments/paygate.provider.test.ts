@@ -4,6 +4,7 @@ import {
   callbackToken,
   createPayGateProvider,
   PAYGATE_CALLBACK_KEY_V1,
+  parseCardProviders,
   type PayGateDeps,
 } from '../../../src/modules/licenses/licenses.payments.paygate.js';
 import { AppError } from '../../../src/shared/errors.js';
@@ -210,7 +211,7 @@ describe('PayGate provider', () => {
     });
   });
 
-  describe('card (control/wallet.php → hosted pay.php, USDC on Polygon)', () => {
+  describe('card (provider-status → control/wallet.php → process-payment.php, USDC on Polygon)', () => {
     const CHECKOUT = 'pay.shop.test';
     // PayGate returns the link address already percent-encoded (SDK: address_in, keepEncoded).
     const ENCODED = 'abc%2Bdef%3D%3D';
@@ -223,7 +224,100 @@ describe('PayGate provider', () => {
       );
     });
 
-    it('createCardCheckout: our EVM wallet + callback; the page link on our domain, address passed as encoded', async () => {
+    // Trimmed live answer of control/provider-status (December 2026) plus entries that must be skipped.
+    const STATUS = {
+      providers: [
+        {
+          id: 'stripe',
+          provider_name: 'Stripe (US/EU)',
+          status: 'active',
+          fees: '2% + Provider',
+          minimum_currency: 'USD',
+          minimum_amount: 2,
+        },
+        {
+          id: 'moonpay',
+          provider_name: 'Stix (MoonPay)',
+          status: 'active',
+          fees: '5% + Provider',
+          minimum_currency: 'USD',
+          minimum_amount: 15,
+        },
+        {
+          id: 'revolut',
+          provider_name: 'Revolut (EU/EEA)',
+          status: 'active',
+          fees: '2% + Provider',
+          minimum_currency: 'EUR',
+          minimum_amount: 6,
+        },
+        {
+          id: 'rampnetwork',
+          provider_name: 'ramp.network',
+          status: 'unstable',
+          fees: '3% + Provider',
+          minimum_currency: 'USD',
+          minimum_amount: 8,
+        },
+        {
+          id: 'oddcoin',
+          provider_name: 'Odd',
+          status: 'active',
+          fees: '2% + Provider',
+          minimum_currency: 'XYZ',
+          minimum_amount: 1,
+        },
+        {
+          id: 'nofee',
+          provider_name: 'No fee',
+          status: 'active',
+          fees: 'Provider',
+          minimum_currency: 'USD',
+          minimum_amount: 1,
+        },
+        {
+          id: 'bad id&x=1',
+          provider_name: 'Bad',
+          status: 'active',
+          fees: '2%',
+          minimum_currency: 'USD',
+          minimum_amount: 1,
+        },
+        'junk',
+      ],
+    };
+
+    it('cardProviders: active services with the gateway share and the minimum in USD; odd entries skipped', async () => {
+      expect(parseCardProviders(STATUS)).toEqual([
+        { id: 'stripe', name: 'Stripe (US/EU)', feeRate: 0.02, minimumUsd: 2 },
+        { id: 'moonpay', name: 'Stix (MoonPay)', feeRate: 0.05, minimumUsd: 15 },
+        { id: 'revolut', name: 'Revolut (EU/EEA)', feeRate: 0.02, minimumUsd: 7.2 }, // EUR × 1.2
+      ]);
+      expect(parseCardProviders({})).toEqual([]);
+    });
+
+    it('cardProviders: asked once per 10 minutes; PayGate down → the last list, none yet → PAYMENTS_UNAVAILABLE', async () => {
+      let clock = 0;
+      const calls: FetchCall[] = [];
+      const responses: Record<string, unknown> = { '/control/provider-status': STATUS };
+      const p = provider({ checkoutDomain: CHECKOUT, now: () => clock }, responses, calls);
+      expect(await p.cardProviders()).toHaveLength(3);
+      clock = 9 * 60_000;
+      await p.cardProviders();
+      expect(calls).toHaveLength(1);
+      clock = 11 * 60_000;
+      delete responses['/control/provider-status'];
+      expect(await p.cardProviders()).toHaveLength(3); // stale, from the cache
+      expect(calls).toHaveLength(2);
+
+      const fresh = provider({ checkoutDomain: CHECKOUT }, {});
+      await expect(fresh.cardProviders()).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
+      const off = provider({}, responses, calls);
+      expect(await off.cardProviders()).toEqual([]); // card is off: PayGate is not asked
+      expect(calls).toHaveLength(2);
+    });
+
+    it('createCardCheckout: our EVM wallet + callback; straight to the chosen service on our domain, address passed as encoded', async () => {
       const calls: FetchCall[] = [];
       const p = provider(
         { checkoutDomain: CHECKOUT },
@@ -241,11 +335,12 @@ describe('PayGate provider', () => {
         invoiceId: INVOICE,
         amountUsd: '12.23',
         email: 'buyer+1@example.com',
+        provider: 'stripe',
       });
       expect(checkout.addressIn).toBe('0xPolygonDeposit');
       expect(checkout.ipnToken).toBe('ipn-card');
       expect(checkout.url).toBe(
-        `https://${CHECKOUT}/pay.php?address=${ENCODED}&amount=12.23&email=buyer%2B1%40example.com&currency=USD&domain=${CHECKOUT}`,
+        `https://${CHECKOUT}/process-payment.php?address=${ENCODED}&amount=12.23&provider=stripe&email=buyer%2B1%40example.com&currency=USD`,
       );
       const wallet = new URL(calls[0]?.url ?? '');
       expect(wallet.pathname).toBe('/control/wallet.php');
@@ -264,12 +359,18 @@ describe('PayGate provider', () => {
         invoiceId: INVOICE,
         amountUsd: '12.23',
         email: 'b@example.com',
+        provider: 'stripe',
       });
       expect(new URL(url).searchParams.get('amount')).toBe('12.23');
       expect(new URL(url).searchParams.get('address')).toBe('a&amount=0.01');
       const empty = provider({ checkoutDomain: CHECKOUT }, { '/control/wallet.php': {} });
       await expect(
-        empty.createCardCheckout({ invoiceId: INVOICE, amountUsd: '1', email: 'b@example.com' }),
+        empty.createCardCheckout({
+          invoiceId: INVOICE,
+          amountUsd: '1',
+          email: 'b@example.com',
+          provider: 'stripe',
+        }),
       ).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
     });
 

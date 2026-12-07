@@ -172,7 +172,7 @@ export async function createContainer(config: AppConfig): Promise<Container> {
       webhookSecret: config.payments.provider === 'fake' ? config.webhookSecret : null,
       payments,
       mailer: purchaseMailer,
-      cardFeeRate: config.payments.cardFeeRate,
+      cardProviderFeeRate: config.payments.cardProviderFeeRate,
     }),
     configs: createConfigsService({ repo: repos.configs }),
     loader: createLoaderService({ repo: repos.loader }),

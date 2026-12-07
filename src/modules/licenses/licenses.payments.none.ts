@@ -2,6 +2,7 @@ import { AppError } from '../../shared/errors.js';
 import type {
   CallbackVerdict,
   CardCheckout,
+  CardProvider,
   CryptoDeposit,
   PaymentProvider,
 } from './licenses.payments.js';
@@ -22,6 +23,9 @@ export function createDisabledPaymentProvider(): PaymentProvider {
       throw new AppError('PAYMENTS_UNAVAILABLE', 'Payments are switched off');
     },
     cardAvailable: () => false,
+    async cardProviders(): Promise<CardProvider[]> {
+      return [];
+    },
     async createCardCheckout(): Promise<CardCheckout> {
       throw new AppError('PAYMENTS_UNAVAILABLE', 'Payments are switched off');
     },

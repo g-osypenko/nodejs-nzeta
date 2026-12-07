@@ -4,6 +4,7 @@ import {
   currentProcessId,
   requireRole,
   requireUser,
+  type AuthUser,
 } from '../../shared/context.js';
 import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
@@ -54,12 +55,21 @@ export interface LicensesService {
   /** Card payments are configured. */
   cardAvailable(): boolean;
   /**
-   * The provider's card page for one's own PENDING order: price plus the card fee share, in USD.
-   * One card invoice per order; asking again returns it with the same page.
+   * Card services for one's own PENDING order, cheapest first, each with its own price: the plan
+   * price grossed up by the gateway's share on that route plus `cardProviderFeeRate`. A service
+   * whose minimum is above that price is left out.
+   * @throws AppError PAYMENT_METHOD_UNAVAILABLE | ORDER_NOT_PAYABLE | ORDER_PARTLY_PAID
+   */
+  cardOptions(orderId: string): Promise<CardOption[]>;
+  /**
+   * The chosen card service's page for one's own PENDING order, at that service's price. One card
+   * invoice per order: choosing again (another service, or coming back) reprices it and returns
+   * the page. Once money has arrived on it the order goes to support instead.
    * @throws AppError PAYMENT_METHOD_UNAVAILABLE | ORDER_NOT_PAYABLE | ORDER_PARTLY_PAID
    */
   startCardPayment(
     orderId: string,
+    provider: string,
   ): Promise<{ invoice: CryptoPayment; url: string; created: boolean }>;
   /**
    * Deposit address and exact amount for paying one's own PENDING order on one network. The same
@@ -91,6 +101,14 @@ export interface LicensesService {
   adminResetHwid(id: string): Promise<LicenseRow>;
 }
 
+/** One card service offered for an order, at its own price. */
+export interface CardOption {
+  provider: string;
+  name: string;
+  /** What the buyer is charged with this service, USD decimal string. */
+  amount: string;
+}
+
 export interface LicensesServiceDeps {
   repo: LicensesRepository;
   /**
@@ -101,8 +119,11 @@ export interface LicensesServiceDeps {
   payments: PaymentProvider;
   /** The letter with the key once an order is paid. */
   mailer: PurchaseMailer;
-  /** Share of a card payment the buyer pays on top for the providers' fees, e.g. 0.1. */
-  cardFeeRate: number;
+  /**
+   * Estimated fee of the card service itself (on top of the gateway's share, which the gateway
+   * states per service), e.g. 0.04. The buyer pays both on top of the price.
+   */
+  cardProviderFeeRate: number;
   /** Clock for invoice expiry; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -187,8 +208,8 @@ export const CRYPTO_MIN_PAID_RATIO = 0.98;
 
 /**
  * A card order is paid once 80 % of the card total reaches us. The money arrives after the card
- * provider's fee, which varies by provider; the buyer pays `cardFeeRate` on top, so with the
- * default 10 % we never accept less than ~89 % of the plan price. The buyer can see and edit the
+ * service's fee, which is only estimated (`cardProviderFeeRate`); with the default total of
+ * 6–11 % on top we never accept less than ~85 % of the plan price. The buyer can see and edit the
  * amount in the payment link: this ratio is also what stops them from paying less (PayGate's own
  * plugins accept 60 %).
  */
@@ -211,7 +232,7 @@ export function createLicensesService({
   webhookSecret,
   payments,
   mailer,
-  cardFeeRate,
+  cardProviderFeeRate,
   now: clock = (): Date => new Date(),
 }: LicensesServiceDeps): LicensesService {
   /**
@@ -230,6 +251,50 @@ export function createLicensesService({
     } catch (err) {
       logger.error({ err, orderId }, 'purchase email failed: the key is still on the site');
     }
+  }
+
+  /** Own PENDING order that may still be paid by card: nothing has arrived on any of its invoices. */
+  async function payableByCard(orderId: string): Promise<{
+    user: AuthUser;
+    order: OrderWithLicense;
+    invoices: CryptoInvoiceView[];
+  }> {
+    const user = requireUser();
+    if (!payments.cardAvailable()) {
+      throw new AppError('PAYMENT_METHOD_UNAVAILABLE', 'Card payments are not accepted');
+    }
+    const order = await repo.findOrder(orderId);
+    // Someone else's order is reported as missing, as in getOrder.
+    if (!order || order.userId !== user.id) throw notFound('Order');
+    if (order.status !== 'PENDING') {
+      throw new AppError('ORDER_NOT_PAYABLE', `Order is already ${order.status}`);
+    }
+    adoptProcessId(order.processId);
+    const invoices = await repo.listCryptoInvoices(order.id);
+    // Money that arrived binds the order to its invoice; a second full card charge would overpay.
+    const funded = invoices.find((i) => toMicros(i.received) > 0n);
+    if (funded) {
+      throw new AppError(
+        'ORDER_PARTLY_PAID',
+        funded.method === CARD_METHOD
+          ? 'Order is partly paid by card: support will settle the rest'
+          : `Order is partly paid on ${funded.method}: send the rest to the same address`,
+      );
+    }
+    return { user, order, invoices };
+  }
+
+  /** Card services that take this price, each with its price, cheapest first. */
+  async function cardOffers(priceCents: number): Promise<CardOption[]> {
+    const offers = (await payments.cardProviders())
+      .map((p) => ({ p, cents: grossUpCents(priceCents, p.feeRate + cardProviderFeeRate) }))
+      .filter(({ p, cents }) => cents >= Math.ceil(p.minimumUsd * 100))
+      .sort((a, b) => a.cents - b.cents || a.p.name.localeCompare(b.p.name));
+    return offers.map(({ p, cents }) => ({
+      provider: p.id,
+      name: p.name,
+      amount: centsToDecimal(cents),
+    }));
   }
 
   const service: LicensesService = {
@@ -306,39 +371,37 @@ export function createLicensesService({
       return payments.cardAvailable();
     },
 
-    async startCardPayment(orderId) {
-      const user = requireUser();
-      if (!payments.cardAvailable()) {
-        throw new AppError('PAYMENT_METHOD_UNAVAILABLE', 'Card payments are not accepted');
-      }
-      const order = await repo.findOrder(orderId);
-      // Someone else's order is reported as missing, as in getOrder.
-      if (!order || order.userId !== user.id) throw notFound('Order');
-      if (order.status !== 'PENDING') {
-        throw new AppError('ORDER_NOT_PAYABLE', `Order is already ${order.status}`);
-      }
-      adoptProcessId(order.processId);
+    async cardOptions(orderId) {
+      const { order } = await payableByCard(orderId);
+      return cardOffers(order.amountCents);
+    },
 
-      const invoices = await repo.listCryptoInvoices(order.id);
-      const funded = invoices.find((i) => toMicros(i.received) > 0n);
-      if (funded && funded.method !== CARD_METHOD) {
+    async startCardPayment(orderId, provider) {
+      const { user, order, invoices } = await payableByCard(orderId);
+      const offer = (await cardOffers(order.amountCents)).find((o) => o.provider === provider);
+      if (!offer) {
         throw new AppError(
-          'ORDER_PARTLY_PAID',
-          `Order is partly paid on ${funded.method}: send the rest to the same address`,
+          'PAYMENT_METHOD_UNAVAILABLE',
+          `Card service ${provider} is not available for this order`,
         );
       }
       const now = clock();
       // expires_at only orders the invoices: the one started last is shown (cryptoPaymentAt).
       const expiresAt = new Date(now.getTime() + INVOICE_TTL_MS);
-      const amountDue = centsToDecimal(grossUpCents(order.amountCents, cardFeeRate));
+      const amountDue = offer.amount;
       const checkoutFor = (invoiceId: string): ReturnType<PaymentProvider['createCardCheckout']> =>
-        payments.createCardCheckout({ invoiceId, amountUsd: amountDue, email: user.email });
+        payments.createCardCheckout({
+          invoiceId,
+          amountUsd: amountDue,
+          email: user.email,
+          provider,
+        });
 
       const existing = invoices.find((i) => i.method === CARD_METHOD);
       if (existing) {
         const checkout = await checkoutFor(existing.id);
         const renewed = await repo.renewCryptoInvoice({ id: existing.id, amountDue, expiresAt });
-        logger.info({ orderId: order.id, amountDue }, 'card payment resumed');
+        logger.info({ orderId: order.id, provider, amountDue }, 'card payment resumed');
         return { invoice: cryptoPaymentAt(renewed, now), url: checkout.url, created: false };
       }
 
@@ -355,7 +418,7 @@ export function createLicensesService({
       });
       // A concurrent request stored its own card invoice first: send the buyer to that one.
       const url = invoice.id === id ? checkout.url : (await checkoutFor(invoice.id)).url;
-      logger.info({ orderId: order.id, amountDue }, 'card payment started');
+      logger.info({ orderId: order.id, provider, amountDue }, 'card payment started');
       return { invoice: cryptoPaymentAt(invoice, now), url, created: invoice.id === id };
     },
 
