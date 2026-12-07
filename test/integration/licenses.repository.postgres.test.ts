@@ -148,6 +148,7 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       await repo.issueLicense({
         userId: null,
         tier: 'ENGINE',
+        model: null,
         durationDays: 1,
         generateKey: generateLicenseKey,
       })
@@ -171,6 +172,7 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       await repo.issueLicense({
         userId: null,
         tier: 'ENGINE',
+        model: null,
         durationDays: 1,
         generateKey: generateLicenseKey,
       })
@@ -207,6 +209,7 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       await repo.issueLicense({
         userId: user.id,
         tier: 'ENGINE',
+        model: null,
         durationDays: 1,
         generateKey: generateLicenseKey,
       });

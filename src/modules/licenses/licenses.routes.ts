@@ -13,6 +13,7 @@ import {
   CreateOrderBody,
   IdempotencyKeyHeader,
   IdParams,
+  IssueLicenseBatchBody,
   IssueLicenseBody,
   toAdminUserDto,
   toCryptoInvoiceDto,
@@ -143,6 +144,11 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
     app.post('/admin/licenses', async (request, reply) => {
       const license = await licenses.adminIssue(IssueLicenseBody.parse(request.body));
       return reply.code(201).send(toLicenseDto(license));
+    });
+
+    app.post('/admin/licenses/batch', async (request, reply) => {
+      const issued = await licenses.adminIssueBatch(IssueLicenseBatchBody.parse(request.body));
+      return reply.code(201).send(issued.map(toLicenseDto));
     });
 
     app.post('/admin/licenses/:id/ban', async (request) => {

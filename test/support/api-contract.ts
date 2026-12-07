@@ -854,6 +854,40 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(String(issued['key'])).toMatch(/^RE-/);
         const hs = body(await handshake(String(issued['key']), 'HWID-ADMIN-RE01'));
         expect(hs).toMatchObject({ tier: 'READY_ENGINE', model: null });
+        const withModel = body(
+          await call('POST', '/api/v1/admin/licenses', {
+            token: adminToken,
+            body: { durationDays: 3, userId, tier: 'READY_ENGINE', model: 'RW' },
+          }),
+        );
+        expect(withModel).toMatchObject({ tier: 'READY_ENGINE', model: 'RW' });
+        expect(String(withModel['key'])).toMatch(/^RW-/);
+      });
+
+      it('admin issues a batch of unowned keys: one request, all different, each works in the loader', async () => {
+        const res = await call('POST', '/api/v1/admin/licenses/batch', {
+          token: adminToken,
+          body: { count: 3, durationDays: 7, tier: 'READY_ENGINE', model: 'AL' },
+        });
+        expect(res.statusCode).toBe(201);
+        const batch = res.json<Json[]>();
+        expect(batch).toHaveLength(3);
+        expect(new Set(batch.map((l) => l['key'])).size).toBe(3);
+        for (const l of batch) {
+          expect(l).toMatchObject({ tier: 'READY_ENGINE', model: 'AL', status: 'UNACTIVATED' });
+          expect(String(l['key'])).toMatch(/^AL-/);
+        }
+        const hs = body(await handshake(String(batch[0]?.['key']), 'HWID-BATCH-0001'));
+        expect(hs).toMatchObject({ action: 'BOUND', model: 'AL' });
+
+        const bad = async (b: Json, token = adminToken): Promise<unknown> =>
+          code(await call('POST', '/api/v1/admin/licenses/batch', { token, body: b }));
+        expect(await bad({ count: 0, durationDays: 7 })).toBe('VALIDATION_ERROR');
+        expect(await bad({ count: 101, durationDays: 7 })).toBe('VALIDATION_ERROR');
+        expect(await bad({ count: 2, durationDays: 7, tier: 'ENGINE', model: 'AL' })).toBe(
+          'VALIDATION_ERROR',
+        );
+        expect(await bad({ count: 2, durationDays: 7 }, token)).toBe('FORBIDDEN');
         expect(
           code(
             await call('POST', '/api/v1/admin/licenses', {

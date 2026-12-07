@@ -69,6 +69,17 @@ export interface LicenseWithOwner extends LicenseRow {
 export interface NewLicense {
   userId: string | null;
   tier: LicenseTier;
+  /** Ready model of a Ready Engine key (prefixes it); `null` keeps the RE- prefix. */
+  model: ReadyModel | null;
+  durationDays: number;
+  generateKey: (tier: LicenseTier, model: ReadyModel | null) => string;
+}
+
+/** A batch of keys without an owner (giveaways, resellers): same product, model and term. */
+export interface NewLicenseBatch {
+  count: number;
+  tier: LicenseTier;
+  model: ReadyModel | null;
   durationDays: number;
   generateKey: (tier: LicenseTier, model: ReadyModel | null) => string;
 }
@@ -243,6 +254,8 @@ export interface LicensesRepository {
   findPlan(id: string): Promise<PlanRow | null>;
   /** Idempotent by (userId, idempotencyKey): a replay returns the existing order with `created: false`. */
   createOrder(order: NewOrder): Promise<{ order: OrderRow; created: boolean }>;
+  /** `count` unowned licenses with fresh unique keys, all or none. */
+  issueLicenses(batch: NewLicenseBatch): Promise<LicenseRow[]>;
   findOrder(id: string): Promise<OrderWithLicense | null>;
   /**
    * Atomic: records the provider event (dedupe by eventId), closes the order and,

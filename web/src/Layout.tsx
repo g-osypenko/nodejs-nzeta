@@ -114,6 +114,7 @@ export function Layout(): ReactElement {
             {t.nav.plans}
           </NavLink>
           {user && <NavLink to="/account">{t.nav.account}</NavLink>}
+          {user?.role === 'ADMIN' && <NavLink to="/admin">{t.nav.admin}</NavLink>}
           <LanguageMenu />
           <a
             href={DISCORD_INVITE}

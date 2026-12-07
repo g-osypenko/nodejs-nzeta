@@ -1044,3 +1044,137 @@ button.link.danger {
 .service-grid.models {
   grid-template-columns: repeat(3, 1fr);
 }
+
+/* --- admin page ---------------------------------------------------------------------------- */
+
+.admin-tabs {
+  margin: 0 0 20px;
+  flex-wrap: wrap;
+}
+
+/* a search or edit row: fields and a button on one line, wrapping on a narrow screen */
+.admin-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.admin-form input,
+.admin-form select {
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+
+.admin-form input[type='search'] {
+  flex: 1 1 260px;
+}
+
+.admin-form input[type='number'] {
+  width: 96px;
+}
+
+.admin-form input:focus,
+.admin-form select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.admin-inline {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.admin-panel {
+  margin: 0 0 20px;
+}
+
+.admin-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.admin-panel h3,
+.admin-issue h3 {
+  margin: 20px 0 8px;
+  font-size: 1rem;
+}
+
+.admin-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.button.secondary.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.admin-invoice {
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.admin-invoice p {
+  margin: 4px 0;
+}
+
+.admin-receipts {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 0.85rem;
+}
+
+.admin-tx {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  word-break: break-all;
+}
+
+.admin-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+
+tr.current td {
+  background: var(--accent-soft);
+}
+
+/* the admin tables are wide: the page takes the whole window and the cells are tighter */
+.content:has(> section.admin) {
+  max-width: 1480px;
+}
+
+section.admin th,
+section.admin td {
+  padding: 8px 10px;
+  font-size: 0.9rem;
+}
+
+/* issued keys: one per line, easy to select and copy */
+.admin-keys {
+  max-height: 320px;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
