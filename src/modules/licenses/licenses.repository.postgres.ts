@@ -475,6 +475,31 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         LIMIT ${limit} OFFSET ${offset}`;
     },
 
+    issueLicenses({ count, tier, model, durationDays, generateKey }) {
+      return sql.begin(async (tx) => {
+        const issued: LicenseRow[] = [];
+        // One multi-row INSERT; a key that collides is skipped by ON CONFLICT and generated again.
+        // The keys travel as one comma-joined string (keys never contain a comma): the client
+        // runs with fetch_types off, so it cannot send a text[] parameter.
+        for (let attempt = 1; issued.length < count; attempt += 1) {
+          if (attempt > MAX_KEY_ATTEMPTS) {
+            throw new Error(`could not generate ${count} unique license keys`);
+          }
+          const keys = Array.from({ length: count - issued.length }, () =>
+            generateKey(tier, model),
+          );
+          const rows = await tx<LicenseRow[]>`
+            INSERT INTO licenses (key, tier, model, duration_days)
+            SELECT k, ${tier}::text, ${model}::text, ${durationDays}::int
+            FROM unnest(string_to_array(${keys.join(',')}, ${','})) AS k
+            ON CONFLICT (key) DO NOTHING
+            RETURNING *`;
+          issued.push(...rows);
+        }
+        return issued;
+      });
+    },
+
     async issueLicense({ userId, tier, model, durationDays, generateKey }) {
       return sql.begin(async (tx) => {
         if (userId !== null) {

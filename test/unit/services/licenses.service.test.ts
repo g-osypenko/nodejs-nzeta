@@ -396,6 +396,33 @@ describe('licenses.service', () => {
       expect(store.licenses.size).toBe(3);
     });
 
+    it('adminIssueBatch: N unowned keys of one product and model, all different; admin only', async () => {
+      const batch = await runAs(admin, () =>
+        svc.adminIssueBatch({ count: 5, tier: 'READY_ENGINE', model: 'RW', durationDays: 30 }),
+      );
+      expect(batch).toHaveLength(5);
+      expect(new Set(batch.map((l) => l.key)).size).toBe(5);
+      for (const l of batch) {
+        expect(l).toMatchObject({ userId: null, orderId: null, tier: 'READY_ENGINE', model: 'RW' });
+        expect(l.key).toMatch(/^RW-/);
+      }
+      expect(
+        await codeOf(
+          runAs(admin, () =>
+            svc.adminIssueBatch({ count: 2, tier: 'ENGINE', model: 'RW', durationDays: 30 }),
+          ),
+        ),
+      ).toBe('VALIDATION_ERROR');
+      expect(
+        await codeOf(
+          runAs(alice, () =>
+            svc.adminIssueBatch({ count: 2, tier: 'ENGINE', model: null, durationDays: 30 }),
+          ),
+        ),
+      ).toBe('FORBIDDEN');
+      expect(store.licenses.size).toBe(5);
+    });
+
     it('adminBan sets BANNED; adminResetHwid clears only the hwid; unknown id → NOT_FOUND', async () => {
       const l = seedLicense(store, {
         status: 'ACTIVE',

@@ -114,6 +114,17 @@ export interface LicensesService {
     model: ReadyModel | null;
     durationDays: number;
   }): Promise<LicenseRow>;
+  /**
+   * `count` keys without an owner at once (giveaways, resellers): the buyer just enters one in
+   * the loader. Same rules for the model as adminIssue.
+   * @throws AppError VALIDATION_ERROR
+   */
+  adminIssueBatch(input: {
+    count: number;
+    tier: LicenseTier;
+    model: ReadyModel | null;
+    durationDays: number;
+  }): Promise<LicenseRow[]>;
   adminBan(id: string): Promise<LicenseRow>;
   adminResetHwid(id: string): Promise<LicenseRow>;
 }
@@ -631,6 +642,22 @@ export function createLicensesService({
       });
       logger.info({ licenseId: license.id }, 'license issued by admin');
       return license;
+    },
+
+    async adminIssueBatch({ count, tier, model, durationDays }) {
+      requireRole('ADMIN');
+      if (tier !== 'READY_ENGINE' && model !== null) {
+        throw new AppError('VALIDATION_ERROR', 'Only a Ready Engine key carries a ready model');
+      }
+      const licenses = await repo.issueLicenses({
+        count,
+        tier,
+        model,
+        durationDays,
+        generateKey: generateLicenseKey,
+      });
+      logger.info({ count: licenses.length, tier, model }, 'license batch issued by admin');
+      return licenses;
     },
 
     async adminBan(id) {

@@ -232,6 +232,11 @@ export const IssueLicenseBody = z.object({
     .default(null),
 });
 
+/** POST /admin/licenses/batch: keys without an owner, up to 100 at once. */
+export const IssueLicenseBatchBody = IssueLicenseBody.omit({ userId: true }).extend({
+  count: z.number().int().min(1).max(100),
+});
+
 export interface PlanDto {
   id: string;
   name: string;

@@ -398,6 +398,12 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         }));
     },
 
+    async issueLicenses({ count, tier, model, durationDays, generateKey }) {
+      return Array.from({ length: count }, () =>
+        insertLicense(null, null, tier, model, durationDays, generateKey),
+      );
+    },
+
     async issueLicense({ userId, tier, model, durationDays, generateKey }) {
       // Same FK invariant as licenses.user_id REFERENCES users (spec.md §4.10).
       if (userId !== null && !store.users.has(userId)) throw notFound('User');
