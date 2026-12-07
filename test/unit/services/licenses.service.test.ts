@@ -708,6 +708,18 @@ describe('licenses.service', () => {
     });
   });
 
+  it('the development webhook is off without the fake provider (webhookSecret null): FORBIDDEN, order stays', async () => {
+    svc = createLicensesService({
+      repo: createMemoryLicensesRepository(store),
+      webhookSecret: null,
+      mailer: purchases.mailer,
+      payments: createDisabledPaymentProvider(),
+    });
+    const { order: o } = await order(alice);
+    expect(await codeOf(pay(o.id))).toBe('FORBIDDEN');
+    expect(store.orders.get(o.id)?.status).toBe('PENDING');
+  });
+
   describe('payments switched off (PAYMENTS_PROVIDER=none)', () => {
     beforeEach(() => {
       svc = createLicensesService({

@@ -70,7 +70,11 @@ export interface LicensesService {
 
 export interface LicensesServiceDeps {
   repo: LicensesRepository;
-  webhookSecret: string;
+  /**
+   * Shared secret of the development payment webhook (POST /payments/webhook, `npm run dev:pay`);
+   * `null` = the webhook is off: with a real provider anyone holding the secret could mark orders paid.
+   */
+  webhookSecret: string | null;
   payments: PaymentProvider;
   /** The letter with the key once an order is paid. */
   mailer: PurchaseMailer;
@@ -219,6 +223,9 @@ export function createLicensesService({
     },
 
     async handleWebhook(secret, event) {
+      if (webhookSecret === null) {
+        throw new AppError('FORBIDDEN', 'The development payment webhook is off');
+      }
       if (!secretMatches(secret, webhookSecret)) {
         throw new AppError('INVALID_WEBHOOK_SECRET', 'Invalid webhook secret');
       }

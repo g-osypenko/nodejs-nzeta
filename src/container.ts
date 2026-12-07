@@ -168,7 +168,8 @@ export async function createContainer(config: AppConfig): Promise<Container> {
     }),
     licenses: createLicensesService({
       repo: repos.licenses,
-      webhookSecret: config.webhookSecret,
+      // The development webhook only with the fake provider (never next to real payments).
+      webhookSecret: config.payments.provider === 'fake' ? config.webhookSecret : null,
       payments,
       mailer: purchaseMailer,
     }),
