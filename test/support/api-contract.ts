@@ -854,6 +854,14 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(String(issued['key'])).toMatch(/^RE-/);
         const hs = body(await handshake(String(issued['key']), 'HWID-ADMIN-RE01'));
         expect(hs).toMatchObject({ tier: 'READY_ENGINE', model: null });
+        const withModel = body(
+          await call('POST', '/api/v1/admin/licenses', {
+            token: adminToken,
+            body: { durationDays: 3, userId, tier: 'READY_ENGINE', model: 'RW' },
+          }),
+        );
+        expect(withModel).toMatchObject({ tier: 'READY_ENGINE', model: 'RW' });
+        expect(String(withModel['key'])).toMatch(/^RW-/);
         expect(
           code(
             await call('POST', '/api/v1/admin/licenses', {

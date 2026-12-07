@@ -225,6 +225,11 @@ export const IssueLicenseBody = z.object({
   durationDays: z.number().int().min(1).max(3650),
   userId: z.uuid().nullable().default(null),
   tier: z.enum(['ENGINE', 'READY_ENGINE']).default('ENGINE'),
+  /** Ready Engine only: the ready model the key brings (prefix OW-/RW-/AL-). */
+  model: z
+    .enum(READY_MODELS as [ReadyModel, ...ReadyModel[]])
+    .nullable()
+    .default(null),
 });
 
 export interface PlanDto {

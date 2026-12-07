@@ -103,9 +103,15 @@ export interface LicensesService {
   adminOrder(id: string): Promise<AdminOrderView>;
   adminList(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
   adminUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
+  /**
+   * A key issued by hand (support, a replacement). A Ready Engine key may carry a ready model, as
+   * a bought one does; without it the key is RE- and the loader gets no model.
+   * @throws AppError VALIDATION_ERROR (a model for Engine) | NOT_FOUND (user)
+   */
   adminIssue(input: {
     userId: string | null;
     tier: LicenseTier;
+    model: ReadyModel | null;
     durationDays: number;
   }): Promise<LicenseRow>;
   adminBan(id: string): Promise<LicenseRow>;
@@ -611,11 +617,15 @@ export function createLicensesService({
       return repo.listUsers(filter);
     },
 
-    async adminIssue({ userId, tier, durationDays }) {
+    async adminIssue({ userId, tier, model, durationDays }) {
       requireRole('ADMIN');
+      if (tier !== 'READY_ENGINE' && model !== null) {
+        throw new AppError('VALIDATION_ERROR', 'Only a Ready Engine key carries a ready model');
+      }
       const license = await repo.issueLicense({
         userId,
         tier,
+        model,
         durationDays,
         generateKey: generateLicenseKey,
       });

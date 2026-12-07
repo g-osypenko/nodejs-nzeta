@@ -475,7 +475,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
         LIMIT ${limit} OFFSET ${offset}`;
     },
 
-    async issueLicense({ userId, tier, durationDays, generateKey }) {
+    async issueLicense({ userId, tier, model, durationDays, generateKey }) {
       return sql.begin(async (tx) => {
         if (userId !== null) {
           // Check the FK target up front (FOR KEY SHARE blocks a concurrent delete) instead of
@@ -483,8 +483,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
           const [owner] = await tx`SELECT 1 FROM users WHERE id = ${userId} FOR KEY SHARE`;
           if (!owner) throw notFound('User');
         }
-        // Issued by an admin: no ready model, the key keeps the product prefix.
-        return insertLicense(tx, userId, null, tier, null, durationDays, generateKey);
+        return insertLicense(tx, userId, null, tier, model, durationDays, generateKey);
       });
     },
 

@@ -270,7 +270,8 @@ describe('licenses.service', () => {
       const ops = [
         (): Promise<unknown> => svc.adminList({ limit: 10, offset: 0 }),
         (): Promise<unknown> => svc.adminUsers({ limit: 10, offset: 0 }),
-        (): Promise<unknown> => svc.adminIssue({ userId: null, tier: 'ENGINE', durationDays: 1 }),
+        (): Promise<unknown> =>
+          svc.adminIssue({ userId: null, tier: 'ENGINE', model: null, durationDays: 1 }),
         (): Promise<unknown> => svc.adminBan(l.id),
         (): Promise<unknown> => svc.adminResetHwid(l.id),
       ];
@@ -357,10 +358,10 @@ describe('licenses.service', () => {
 
     it('adminIssue: with or without owner; unknown owner → NOT_FOUND and nothing is created', async () => {
       const owned = await runAs(admin, () =>
-        svc.adminIssue({ userId: alice.id, tier: 'ENGINE', durationDays: 14 }),
+        svc.adminIssue({ userId: alice.id, tier: 'ENGINE', model: null, durationDays: 14 }),
       );
       const free = await runAs(admin, () =>
-        svc.adminIssue({ userId: null, tier: 'ENGINE', durationDays: 1 }),
+        svc.adminIssue({ userId: null, tier: 'ENGINE', model: null, durationDays: 1 }),
       );
       expect(owned).toMatchObject({
         userId: alice.id,
@@ -376,11 +377,23 @@ describe('licenses.service', () => {
         svc.adminIssue({
           userId: '00000000-0000-4000-8000-000000000000',
           tier: 'ENGINE',
+          model: null,
           durationDays: 1,
         }),
       );
       expect(await codeOf(missing)).toBe('NOT_FOUND');
-      expect(store.licenses.size).toBe(2);
+
+      // A replacement Ready Engine key may carry a ready model, like a bought one.
+      const withModel = await runAs(admin, () =>
+        svc.adminIssue({ userId: alice.id, tier: 'READY_ENGINE', model: 'AL', durationDays: 30 }),
+      );
+      expect(withModel).toMatchObject({ tier: 'READY_ENGINE', model: 'AL' });
+      expect(withModel.key).toMatch(/^AL-/);
+      const engineWithModel = runAs(admin, () =>
+        svc.adminIssue({ userId: alice.id, tier: 'ENGINE', model: 'AL', durationDays: 30 }),
+      );
+      expect(await codeOf(engineWithModel)).toBe('VALIDATION_ERROR');
+      expect(store.licenses.size).toBe(3);
     });
 
     it('adminBan sets BANNED; adminResetHwid clears only the hwid; unknown id → NOT_FOUND', async () => {

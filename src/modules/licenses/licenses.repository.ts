@@ -69,6 +69,8 @@ export interface LicenseWithOwner extends LicenseRow {
 export interface NewLicense {
   userId: string | null;
   tier: LicenseTier;
+  /** Ready model of a Ready Engine key (prefixes it); `null` keeps the RE- prefix. */
+  model: ReadyModel | null;
   durationDays: number;
   generateKey: (tier: LicenseTier, model: ReadyModel | null) => string;
 }
