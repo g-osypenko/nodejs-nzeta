@@ -292,6 +292,13 @@ export const api = {
       model: string | null;
       durationDays: number;
     }): Promise<License> => request('/admin/licenses', { method: 'POST', body }),
+    /** Up to 100 keys without an owner at once. */
+    issueBatch: (body: {
+      count: number;
+      tier: Tier;
+      model: string | null;
+      durationDays: number;
+    }): Promise<License[]> => request('/admin/licenses/batch', { method: 'POST', body }),
     extra: (minExtra: string): Promise<ExtraPayment[]> =>
       request(`/admin/payments/extra${query({ minExtra, limit: '100' })}`),
     refund: (

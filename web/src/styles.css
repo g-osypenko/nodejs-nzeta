@@ -1164,3 +1164,17 @@ section.admin td {
   padding: 8px 10px;
   font-size: 0.9rem;
 }
+
+/* issued keys: one per line, easy to select and copy */
+.admin-keys {
+  max-height: 320px;
+  overflow: auto;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.9rem;
+  line-height: 1.6;
+}

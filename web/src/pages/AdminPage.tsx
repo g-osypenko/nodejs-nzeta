@@ -437,9 +437,42 @@ function LicensesTab(): ReactElement {
   );
 }
 
-function IssueTab(): ReactElement {
+/** Keys just issued: one, or a batch with "copy all" and a .txt download (one key per line). */
+function IssuedKeys({ keys, owner }: { keys: License[]; owner: AdminUser | null }): ReactElement {
   const { t } = useI18n();
   const product = useProductLabel();
+  const [first] = keys;
+  if (!first) return <p className="muted">{t.admin.empty}</p>;
+  const text = keys.map((k) => k.key).join('\n');
+  const file = `keys-${first.model ?? first.tier.toLowerCase()}-${first.durationDays}d-${new Date()
+    .toISOString()
+    .slice(0, 10)}.txt`;
+  return (
+    <div className="card admin-panel">
+      <p>
+        {keys.length === 1 ? t.admin.issued : t.admin.issuedMany(keys.length)}{' '}
+        <CopyButton text={text} />{' '}
+        {keys.length > 1 && (
+          <a
+            className="button secondary small"
+            href={`data:text/plain;charset=utf-8,${encodeURIComponent(`${text}\n`)}`}
+            download={file}
+          >
+            {t.admin.download}
+          </a>
+        )}
+      </p>
+      <pre className="admin-keys">{text}</pre>
+      <p className="muted small">
+        {product(first.tier, first.model)} · {t.licenses.afterActivation(first.durationDays)} ·{' '}
+        {owner ? owner.email : t.admin.noOwner}
+      </p>
+    </div>
+  );
+}
+
+function IssueTab(): ReactElement {
+  const { t } = useI18n();
   const [email, setEmail] = useState('');
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   // undefined = not chosen yet, null = a key without an owner.
@@ -447,9 +480,11 @@ function IssueTab(): ReactElement {
   const [tier, setTier] = useState<Tier>('ENGINE');
   const [model, setModel] = useState<string>('');
   const [days, setDays] = useState('30');
+  // Without an owner several keys can be issued at once (giveaways, resellers).
+  const [count, setCount] = useState('1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const [issued, setIssued] = useState<License | null>(null);
+  const [issued, setIssued] = useState<{ keys: License[]; owner: AdminUser | null } | null>(null);
 
   const find = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
@@ -466,15 +501,17 @@ function IssueTab(): ReactElement {
     if (owner === undefined) return;
     setBusy(true);
     setError(null);
+    const common = {
+      tier,
+      model: tier === 'READY_ENGINE' && model !== '' ? model : null,
+      durationDays: Number(days),
+    };
     try {
-      setIssued(
-        await api.admin.issue({
-          userId: owner?.id ?? null,
-          tier,
-          model: tier === 'READY_ENGINE' && model !== '' ? model : null,
-          durationDays: Number(days),
-        }),
-      );
+      const keys =
+        owner === null
+          ? await api.admin.issueBatch({ ...common, count: Number(count) })
+          : [await api.admin.issue({ ...common, userId: owner.id })];
+      setIssued({ keys, owner });
     } catch (err) {
       setError(err);
     } finally {
@@ -556,24 +593,25 @@ function IssueTab(): ReactElement {
             onChange={(e) => setDays(e.target.value)}
           />
         </label>
+        {owner === null && (
+          <label className="admin-inline">
+            {t.admin.count}
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={count}
+              onChange={(e) => setCount(e.target.value)}
+            />
+          </label>
+        )}
         <button type="submit" className="button" disabled={busy || owner === undefined}>
-          {t.admin.issue}
+          {owner === null && Number(count) > 1 ? t.admin.issueMany(Number(count)) : t.admin.issue}
         </button>
       </form>
       {owner === undefined && <p className="muted small">{t.admin.chooseOwnerFirst}</p>}
       <ErrorLine error={error} />
-      {issued && (
-        <div className="card admin-panel">
-          <p>
-            {t.admin.issued} <code className="key">{issued.key}</code>{' '}
-            <CopyButton text={issued.key} />
-          </p>
-          <p className="muted small">
-            {product(issued.tier, issued.model)} · {t.licenses.afterActivation(issued.durationDays)}
-            {owner ? ` · ${owner.email}` : ` · ${t.admin.noOwner}`}
-          </p>
-        </div>
-      )}
+      {issued && <IssuedKeys keys={issued.keys} owner={issued.owner} />}
     </div>
   );
 }
