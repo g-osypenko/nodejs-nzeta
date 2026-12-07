@@ -1,12 +1,13 @@
 # CI that blocks merging + CD to staging (spec.md §8, ADR 0006).
 # Required checks on main (branch protection): check, build, test, commits, docker.
+# product/base (product track, AGENTS.md §0) runs the same checks; it never deploys or publishes.
 name: ci
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, product/base]
   push:
-    branches: [main]
+    branches: [main, product/base]
   # Manual run: publishes the image of any branch (bootstrap of the Render service); deploys only from main.
   workflow_dispatch:
 
@@ -143,19 +144,20 @@ jobs:
           got=$(printf '%s' "$body" | jq -r .commit)
           echo "/version → $got"
           test "$got" = "$GITHUB_SHA"
-          curl -fsS http://127.0.0.1:3000/api/v1/plans | jq -e 'length == 3'
+          # at least one plan can be bought (the catalogue differs between main and product/base)
+          curl -fsS http://127.0.0.1:3000/api/v1/plans | jq -e 'any(.[]; .status == "ON_SALE")'
           # same-origin frontend: a client-side route returns the SPA shell
           shell=$(curl -fsS -H 'accept: text/html' http://127.0.0.1:3000/licenses)
           grep -q 'id="root"' <<<"$shell" # not `curl | grep -q`: early exit → SIGPIPE under pipefail
       - name: log in to GHCR
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: publish the tested image
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         run: docker push "$IMAGE:$GITHUB_SHA"
 
   deploy:
