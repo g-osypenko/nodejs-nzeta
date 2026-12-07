@@ -5,6 +5,7 @@ import { AuthProvider } from './auth';
 import { I18nProvider } from './i18n';
 import { Layout } from './Layout';
 import { AccountPage } from './pages/AccountPage';
+import { AdminPage } from './pages/AdminPage';
 import { GuidesPage } from './pages/GuidesPage';
 import { LicensesPage } from './pages/LicensesPage';
 import { LoginPage } from './pages/LoginPage';
@@ -25,6 +26,7 @@ const router = createBrowserRouter([
       // Sign-up is the first sign-in by code (ADR 0011); old links keep working.
       { path: 'register', element: <Navigate to="/login" replace /> },
       { path: 'account', element: <AccountPage /> },
+      { path: 'admin', element: <AdminPage /> },
       { path: 'guides', element: <GuidesPage /> },
       { path: 'guides/:slug', element: <GuidesPage /> },
       { path: 'licenses', element: <LicensesPage /> },

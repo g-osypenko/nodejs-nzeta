@@ -63,6 +63,78 @@ export interface License {
   createdAt: string;
 }
 
+// --- admin (role ADMIN; the server checks it on every call) ---
+
+/** A license in the admin registry, with its owner's email (`null` = not given to anyone). */
+export interface AdminLicense extends License {
+  ownerEmail: string | null;
+}
+
+export interface AdminOrder extends Order {
+  ownerEmail: string;
+  /** Sum of crypto (and card) receipts on the order's invoices. */
+  cryptoReceived: string;
+}
+
+export interface AdminInvoice {
+  id: string;
+  /** Network id (trc20_usdt…) or `card`. */
+  method: string;
+  address: string;
+  amount: string;
+  /** PAID (paid the order) | EXTRA (money to refund) | AWAITING | PARTIAL | EXPIRED */
+  status: string;
+  received: string;
+  remaining: string;
+  createdAt: string;
+  expiresAt: string | null;
+  paidAt: string | null;
+  refunded: string;
+  refundedAt: string | null;
+  refundNote: string | null;
+  receipts: { txid: string; amount: string; receivedAt: string }[];
+}
+
+export interface AdminOrderDetails extends AdminOrder {
+  license: License | null;
+  invoices: AdminInvoice[];
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  role: 'USER' | 'ADMIN';
+  createdAt: string;
+  licenseCount: number;
+}
+
+/** Money received that must be refunded by hand. */
+export interface ExtraPayment {
+  invoiceId: string;
+  orderId: string;
+  orderStatus: string;
+  ownerEmail: string;
+  method: string;
+  address: string;
+  amountDue: string;
+  received: string;
+  /** Still to refund. */
+  extra: string;
+  refunded: string;
+  /** `true`: the overpayment on the invoice that paid the order; `false`: all of it. */
+  paidOrder: boolean;
+  txids: string[];
+  lastReceivedAt: string;
+}
+
+/** `?a=1&b=2` from the set values only. */
+function query(params: Record<string, string | undefined>): string {
+  const set = Object.entries(params).filter(
+    (e): e is [string, string] => e[1] !== undefined && e[1] !== '',
+  );
+  return set.length === 0 ? '' : `?${new URLSearchParams(set).toString()}`;
+}
+
 /** A stablecoin network the buyer can pay on, e.g. { id: 'trc20_usdt', network: 'TRC20', token: 'USDT' }. */
 export interface CryptoMethod {
   id: string;
@@ -204,6 +276,30 @@ export const api = {
       headers: { 'idempotency-key': idempotencyKey },
     }),
   order: (id: string): Promise<Order> => request(`/orders/${id}`),
+  admin: {
+    orders: (f: { key?: string; email?: string; status?: string }): Promise<AdminOrder[]> =>
+      request(`/admin/orders${query({ ...f, limit: '50' })}`),
+    order: (id: string): Promise<AdminOrderDetails> => request(`/admin/orders/${id}`),
+    licenses: (f: { email?: string; status?: string }): Promise<AdminLicense[]> =>
+      request(`/admin/licenses${query({ ...f, limit: '50' })}`),
+    ban: (id: string): Promise<License> => request(`/admin/licenses/${id}/ban`, { method: 'POST' }),
+    resetHwid: (id: string): Promise<License> =>
+      request(`/admin/licenses/${id}/reset-hwid`, { method: 'POST' }),
+    users: (email: string): Promise<AdminUser[]> => request(`/admin/users${query({ email })}`),
+    issue: (body: {
+      userId: string | null;
+      tier: Tier;
+      model: string | null;
+      durationDays: number;
+    }): Promise<License> => request('/admin/licenses', { method: 'POST', body }),
+    extra: (minExtra: string): Promise<ExtraPayment[]> =>
+      request(`/admin/payments/extra${query({ minExtra, limit: '100' })}`),
+    refund: (
+      invoiceId: string,
+      body: { amount: string | null; note: string | null },
+    ): Promise<unknown> =>
+      request(`/admin/payments/extra/${invoiceId}/refund`, { method: 'POST', body }),
+  },
   licenses: (): Promise<License[]> => request('/licenses'),
   configs: (): Promise<ConfigSummary[]> => request('/configs'),
   config: (name: string): Promise<Config> => request(`/configs/${encodeURIComponent(name)}`),

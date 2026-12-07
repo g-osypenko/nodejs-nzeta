@@ -9,26 +9,11 @@ import {
 } from '../api';
 import { useI18n } from '../i18n';
 import { CARD_LOGO_BOXES, CARD_LOGOS, NETWORK_LOGOS } from '../card-logos';
+import { CopyButton } from '../CopyButton';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
 const POLL_MS = 10_000;
-
-function CopyButton({ text }: { text: string }): ReactElement {
-  const { t } = useI18n();
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      className="button secondary small"
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => setDone(true));
-      }}
-    >
-      {done ? t.order.copied : t.order.copy}
-    </button>
-  );
-}
 
 /**
  * Seconds left, ticking locally between polls. The server's `secondsLeft` resets it on every poll,
