@@ -6,6 +6,7 @@ import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
 import { SHOWCASE } from '../media';
 import { READY_MODELS } from '../models';
+import { InteractiveMenu } from './InteractiveMenu';
 import { useReveal } from '../reveal';
 
 /**
@@ -238,6 +239,8 @@ export function PlansPage(): ReactElement {
           )}
         </div>
       </section>
+
+      <InteractiveMenu />
     </>
   );
 }
