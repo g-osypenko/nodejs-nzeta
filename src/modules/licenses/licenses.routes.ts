@@ -15,6 +15,7 @@ import {
   IssueLicenseBody,
   toAdminUserDto,
   toCryptoInvoiceDto,
+  toCryptoMethodDto,
   toExtraPaymentDto,
   toLicenseDto,
   toOrderDetailsDto,
@@ -49,11 +50,20 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
     });
 
     app.get('/payments/crypto-methods', async () =>
-      licenses.cryptoMethods().map((id) => {
-        const [network = '', token = ''] = id.split('_');
-        return { id, network: network.toUpperCase(), token: token.toUpperCase() };
-      }),
+      licenses.cryptoMethods().map(toCryptoMethodDto),
     );
+
+    /** Everything the order page offers: card first, then the crypto networks. */
+    app.get('/payments/methods', async () => ({
+      card: licenses.cardAvailable(),
+      crypto: licenses.cryptoMethods().map(toCryptoMethodDto),
+    }));
+
+    app.post('/orders/:id/card', { config: { rateLimit: INVOICES } }, async (request, reply) => {
+      const { id } = IdParams.parse(request.params);
+      const { invoice, url, created } = await licenses.startCardPayment(id);
+      return reply.code(created ? 201 : 200).send({ url, invoice: toCryptoInvoiceDto(invoice) });
+    });
 
     app.post('/orders/:id/crypto', { config: { rateLimit: INVOICES } }, async (request, reply) => {
       const { id } = IdParams.parse(request.params);

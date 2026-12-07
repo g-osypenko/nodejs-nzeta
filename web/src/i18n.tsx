@@ -105,6 +105,15 @@ const uk = {
     summary: 'Тариф',
     created: 'створено',
     pending: 'очікує оплати',
+    payByCard: 'Оплатити карткою',
+    cardNote:
+      'Visa, Mastercard, Apple Pay, Google Pay та інші: відкриється сторінка платіжного провайдера. До ціни додано комісію за оплату карткою.',
+    cardStarted: (amount: string): string =>
+      `Оплату карткою розпочато: $${amount}. Якщо вже заплатили, ключ з’явиться тут, щойно провайдер підтвердить оплату (зазвичай кілька хвилин).`,
+    cardAgain: 'Відкрити сторінку оплати ще раз',
+    cardPartial: (received: string, amount: string): string =>
+      `Від провайдера надійшло ${received} з $${amount}: цього замало, щоб видати ключ.`,
+    orCrypto: 'або криптою',
     pendingNote: 'Оберіть мережу USDT: покажемо адресу й точну суму. Ключ з’явиться тут сам.',
     payWith: 'Оплатити USDT у мережі',
     paymentsOff:
@@ -276,6 +285,15 @@ const en: Messages = {
     summary: 'Plan',
     created: 'created',
     pending: 'awaiting payment',
+    payByCard: 'Pay by card',
+    cardNote:
+      "Visa, Mastercard, Apple Pay, Google Pay and more: the payment provider's page opens. The card payment fee is added to the price.",
+    cardStarted: (amount) =>
+      `Card payment started: $${amount}. If you have paid, your key will appear here once the provider confirms the payment (usually a few minutes).`,
+    cardAgain: 'Open the payment page again',
+    cardPartial: (received, amount) =>
+      `The provider sent ${received} of $${amount}: not enough to issue the key.`,
+    orCrypto: 'or pay with crypto',
     pendingNote:
       'Choose a USDT network: we will show the address and the exact amount. Your key will appear here.',
     payWith: 'Pay USDT on',

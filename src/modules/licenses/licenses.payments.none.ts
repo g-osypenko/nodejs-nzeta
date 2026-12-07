@@ -1,5 +1,10 @@
 import { AppError } from '../../shared/errors.js';
-import type { CallbackVerdict, CryptoDeposit, PaymentProvider } from './licenses.payments.js';
+import type {
+  CallbackVerdict,
+  CardCheckout,
+  CryptoDeposit,
+  PaymentProvider,
+} from './licenses.payments.js';
 
 /**
  * No payment provider (PAYMENTS_PROVIDER=none): the site runs and shows plans, but offers no way
@@ -14,6 +19,10 @@ export function createDisabledPaymentProvider(): PaymentProvider {
       throw new AppError('PAYMENTS_UNAVAILABLE', 'Payments are switched off');
     },
     async networkFeeCents(): Promise<number> {
+      throw new AppError('PAYMENTS_UNAVAILABLE', 'Payments are switched off');
+    },
+    cardAvailable: () => false,
+    async createCardCheckout(): Promise<CardCheckout> {
       throw new AppError('PAYMENTS_UNAVAILABLE', 'Payments are switched off');
     },
     async verifyCallback(): Promise<CallbackVerdict> {

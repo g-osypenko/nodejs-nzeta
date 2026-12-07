@@ -24,9 +24,9 @@ export const CryptoInvoiceBody = z.object({ method: z.string().min(1).max(32) })
 export interface CryptoInvoiceDto {
   id: string;
   orderId: string;
-  /** Provider coin id, e.g. trc20_usdt: network and token. */
+  /** Provider coin id, e.g. trc20_usdt: network and token; `card` for a card payment. */
   method: string;
-  /** Exact amount to send, decimal string in the token (≈ USD for stablecoins). */
+  /** Exact amount to send, decimal string in the token (≈ USD for stablecoins); card: USD charged. */
   amount: string;
   address: string;
   /** AWAITING | PARTIAL (send `remaining` to the same address) | EXPIRED (choose the network again). */
@@ -54,6 +54,23 @@ export function toCryptoInvoiceDto(i: CryptoPayment): CryptoInvoiceDto {
     expiresAt: i.expiresAt?.toISOString() ?? null,
     createdAt: i.createdAt.toISOString(),
   };
+}
+
+export interface CryptoMethodDto {
+  id: string;
+  network: string;
+  token: string;
+}
+
+export function toCryptoMethodDto(id: string): CryptoMethodDto {
+  const [network = '', token = ''] = id.split('_');
+  return { id, network: network.toUpperCase(), token: token.toUpperCase() };
+}
+
+/** POST /orders/:id/card: the provider's page to send the buyer to, and the card invoice. */
+export interface CardPaymentDto {
+  url: string;
+  invoice: CryptoInvoiceDto;
 }
 
 export const WebhookBody = z.object({

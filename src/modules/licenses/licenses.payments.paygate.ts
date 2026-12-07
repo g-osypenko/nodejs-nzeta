@@ -2,9 +2,11 @@ import { createHmac, createPublicKey, timingSafeEqual, verify, type KeyObject } 
 import { AppError } from '../../shared/errors.js';
 import { logger } from '../../shared/logger.js';
 import {
+  CARD_COINS,
   CRYPTO_METHODS,
   parseQuery,
   type CallbackVerdict,
+  type CardCheckout,
   type CryptoDeposit,
   type CryptoMethod,
   type PaymentProvider,
@@ -18,6 +20,9 @@ import {
  *
  * - Deposit: GET https://{apiDomain}/crypto/{chain}/{ticker}/wallet.php?address=…&callback=…
  * - Fee:     GET https://{apiDomain}/crypto/{chain}/{ticker}/fees.php → estimated_cost_currency.USD
+ * - Card:    GET https://{apiDomain}/control/wallet.php?address=…&callback=… (src/card.ts), then the
+ *   buyer pays on https://{checkoutDomain}/pay.php?address=…&amount=…&email=…&currency=USD; the
+ *   money arrives as USDC on Polygon to the EVM wallet, after the card provider's fee.
  * - Callback: GET {callbackUrl}?invoice=…&token=…&value_coin=…&coin=…&txid_in=…&address_in=…
  *   signed with RSA-SHA256 over "{callbackUrl}?{raw query}" (headers X-PayGate-Signature,
  *   X-PayGate-Key-Id). The token (HMAC of the invoice id) proves our server issued that callback URL;
@@ -51,6 +56,11 @@ export interface PayGateDeps {
   /** ≥ 32 chars: signs the invoice id in the callback URL. */
   callbackSecret: string;
   wallets: PayGateWallets;
+  /**
+   * Host of the hosted payment pages (card): our own domain in front of the endpoint. Without it,
+   * or without an EVM wallet, card payments are off.
+   */
+  checkoutDomain?: string | undefined;
   /** Key id → PEM; default the published "v1". Tests pass their own key pair. */
   publicKeys?: Record<string, string>;
   fetch?: typeof fetch;
@@ -113,6 +123,10 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
     ]),
   );
   const walletFor = (method: CryptoMethod): string | undefined => deps.wallets[FAMILY[method]];
+  const cardWallet = deps.checkoutDomain === undefined ? undefined : deps.wallets.evm;
+  /** Callback URL of one invoice: the token proves our server issued it (crypto and card alike). */
+  const callbackFor = (invoiceId: string): string =>
+    `${callbackBase}?invoice=${invoiceId}&token=${callbackToken(deps.callbackSecret, invoiceId)}`;
 
   async function get(
     path: string,
@@ -165,10 +179,9 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
     async createDeposit(invoiceId, method): Promise<CryptoDeposit> {
       const wallet = walletFor(method);
       if (wallet === undefined) throw new Error(`no payout wallet for ${method}`);
-      const callback = `${callbackBase}?invoice=${invoiceId}&token=${callbackToken(deps.callbackSecret, invoiceId)}`;
       const created = await get(`crypto/${coinPath(method)}/wallet.php`, {
         address: wallet,
-        callback,
+        callback: callbackFor(invoiceId),
       });
       const addressIn = created['address_in'];
       if (typeof addressIn !== 'string' || addressIn === '') {
@@ -191,6 +204,50 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
         throw new AppError('PAYMENTS_UNAVAILABLE', 'Payment provider returned no fee estimate');
       }
       return Math.ceil(usd * 100);
+    },
+
+    cardAvailable(): boolean {
+      return cardWallet !== undefined;
+    },
+
+    async createCardCheckout({ invoiceId, amountUsd, email }): Promise<CardCheckout> {
+      if (cardWallet === undefined || deps.checkoutDomain === undefined) {
+        throw new Error('card payments are not configured');
+      }
+      // The same callback URL always returns the same wallet: a repeat call is safe.
+      const created = await get('control/wallet.php', {
+        address: cardWallet,
+        callback: callbackFor(invoiceId),
+      });
+      const link = created['address_in'];
+      const polygon = created['polygon_address_in'];
+      if (
+        typeof link !== 'string' ||
+        link === '' ||
+        typeof polygon !== 'string' ||
+        polygon === ''
+      ) {
+        logger.error({ invoiceId }, 'paygate returned no card wallet');
+        throw new AppError('PAYMENTS_UNAVAILABLE', 'Payment provider returned no address');
+      }
+      // address_in comes percent-encoded already (SDK keepEncoded): pass it through as it is,
+      // unless it holds anything but unreserved characters and %XX, which could add a parameter.
+      const encodedLink = /^(?:[A-Za-z0-9._~-]|%[0-9A-Fa-f]{2})+$/.test(link)
+        ? link
+        : encodeURIComponent(link);
+      const query = [
+        `address=${encodedLink}`,
+        `amount=${encodeURIComponent(amountUsd)}`,
+        `email=${encodeURIComponent(email)}`,
+        'currency=USD',
+        // The hosted page builds its links on `domain` (SDK paymentUrl).
+        `domain=${encodeURIComponent(deps.checkoutDomain)}`,
+      ].join('&');
+      return {
+        addressIn: polygon,
+        ipnToken: typeof created['ipn_token'] === 'string' ? created['ipn_token'] : '',
+        url: `https://${deps.checkoutDomain}/pay.php?${query}`,
+      };
     },
 
     async verifyCallback({ rawQuery, signature, keyId }: RawCallback): Promise<CallbackVerdict> {
@@ -220,8 +277,14 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
 
       const coin = (params.get('coin') ?? '').toLowerCase();
       const method = CRYPTO_METHODS.find((m) => m === coin);
-      const wallet = method === undefined ? undefined : walletFor(method);
-      if (method === undefined || wallet === undefined) return reject('unexpected_coin');
+      // A card payment arrives as USDC (or USDT) on Polygon to the EVM wallet.
+      const wallet =
+        method !== undefined
+          ? walletFor(method)
+          : CARD_COINS.includes(coin)
+            ? cardWallet
+            : undefined;
+      if (wallet === undefined) return reject('unexpected_coin');
       if (payoutShare(params.get('address_out'), wallet) < MIN_PAYOUT_SHARE) {
         return reject('payout_not_to_our_wallet');
       }
@@ -232,7 +295,7 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
         kind: 'CONFIRMED',
         invoiceId,
         txid,
-        coin: method,
+        coin,
         addressIn: params.get('address_in') ?? '',
         valueCoin,
       };

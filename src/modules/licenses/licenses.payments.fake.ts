@@ -1,8 +1,10 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
+  CARD_COINS,
   CRYPTO_METHODS,
   parseQuery,
   type CallbackVerdict,
+  type CardCheckout,
   type CryptoDeposit,
   type CryptoMethod,
   type PaymentProvider,
@@ -45,6 +47,19 @@ export function createFakePaymentProvider(secret: string): PaymentProvider {
       return FAKE_NETWORK_FEE_CENTS;
     },
 
+    cardAvailable(): boolean {
+      return true;
+    },
+
+    async createCardCheckout({ invoiceId }): Promise<CardCheckout> {
+      // No page to send the buyer to: the order page shows the dev:pay-crypto command instead.
+      return {
+        addressIn: fakeAddress(invoiceId),
+        ipnToken: `fake-${invoiceId}`,
+        url: `https://checkout.invalid/pay?invoice=${invoiceId}`,
+      };
+    },
+
     async verifyCallback({ rawQuery, signature }): Promise<CallbackVerdict> {
       const query = rawQuery.replace(/^\?/, '');
       const expected = Buffer.from(signFakeCallback(secret, query));
@@ -55,18 +70,18 @@ export function createFakePaymentProvider(secret: string): PaymentProvider {
       const params = parseQuery(query);
       if ((params.get('pending') ?? '0') !== '0') return { kind: 'PENDING' };
       const coin = params.get('coin') ?? '';
-      const method = CRYPTO_METHODS.find((m) => m === coin);
+      const known = CRYPTO_METHODS.some((m) => m === coin) || CARD_COINS.includes(coin);
       const txid = params.get('txid_in') ?? '';
       const valueCoin = params.get('value_coin') ?? '';
       const invoiceId = params.get('invoice') ?? '';
-      if (!method || txid === '' || invoiceId === '' || !/^\d+(\.\d+)?$/.test(valueCoin)) {
+      if (!known || txid === '' || invoiceId === '' || !/^\d+(\.\d+)?$/.test(valueCoin)) {
         return { kind: 'REJECTED', reason: 'payment_data_missing' };
       }
       return {
         kind: 'CONFIRMED',
         invoiceId,
         txid,
-        coin: method,
+        coin,
         addressIn: params.get('address_in') ?? '',
         valueCoin,
       };

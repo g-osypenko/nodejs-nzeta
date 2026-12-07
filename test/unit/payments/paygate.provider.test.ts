@@ -210,6 +210,85 @@ describe('PayGate provider', () => {
     });
   });
 
+  describe('card (control/wallet.php → hosted pay.php, USDC on Polygon)', () => {
+    const CHECKOUT = 'pay.shop.test';
+    // PayGate returns the link address already percent-encoded (SDK: address_in, keepEncoded).
+    const ENCODED = 'abc%2Bdef%3D%3D';
+
+    it('available only with a checkout domain and an EVM wallet', () => {
+      expect(provider().cardAvailable()).toBe(false);
+      expect(provider({ checkoutDomain: CHECKOUT }).cardAvailable()).toBe(true);
+      expect(provider({ checkoutDomain: CHECKOUT, wallets: { tron: TRON } }).cardAvailable()).toBe(
+        false,
+      );
+    });
+
+    it('createCardCheckout: our EVM wallet + callback; the page link on our domain, address passed as encoded', async () => {
+      const calls: FetchCall[] = [];
+      const p = provider(
+        { checkoutDomain: CHECKOUT },
+        {
+          '/control/wallet.php': {
+            address_in: ENCODED,
+            polygon_address_in: '0xPolygonDeposit',
+            callback_url: 'x',
+            ipn_token: 'ipn-card',
+          },
+        },
+        calls,
+      );
+      const checkout = await p.createCardCheckout({
+        invoiceId: INVOICE,
+        amountUsd: '12.23',
+        email: 'buyer+1@example.com',
+      });
+      expect(checkout.addressIn).toBe('0xPolygonDeposit');
+      expect(checkout.ipnToken).toBe('ipn-card');
+      expect(checkout.url).toBe(
+        `https://${CHECKOUT}/pay.php?address=${ENCODED}&amount=12.23&email=buyer%2B1%40example.com&currency=USD&domain=${CHECKOUT}`,
+      );
+      const wallet = new URL(calls[0]?.url ?? '');
+      expect(wallet.pathname).toBe('/control/wallet.php');
+      expect(wallet.searchParams.get('address')).toBe(EVM);
+      expect(wallet.searchParams.get('callback')).toBe(
+        `${CALLBACK}?invoice=${INVOICE}&token=${callbackToken(SECRET, INVOICE)}`,
+      );
+    });
+
+    it('createCardCheckout: an address that could add a parameter is encoded; no wallet → PAYMENTS_UNAVAILABLE', async () => {
+      const odd = provider(
+        { checkoutDomain: CHECKOUT },
+        { '/control/wallet.php': { address_in: 'a&amount=0.01', polygon_address_in: '0xP' } },
+      );
+      const { url } = await odd.createCardCheckout({
+        invoiceId: INVOICE,
+        amountUsd: '12.23',
+        email: 'b@example.com',
+      });
+      expect(new URL(url).searchParams.get('amount')).toBe('12.23');
+      expect(new URL(url).searchParams.get('address')).toBe('a&amount=0.01');
+      const empty = provider({ checkoutDomain: CHECKOUT }, { '/control/wallet.php': {} });
+      await expect(
+        empty.createCardCheckout({ invoiceId: INVOICE, amountUsd: '1', email: 'b@example.com' }),
+      ).rejects.toMatchObject({ code: 'PAYMENTS_UNAVAILABLE' });
+    });
+
+    it('verifyCallback: USDC on Polygon to our EVM wallet is CONFIRMED only when card is on', async () => {
+      const usdc = paid({
+        coin: 'polygon_usdc',
+        address_in: '0xPolygonDeposit',
+        value_coin: '11.02',
+        address_out: JSON.stringify({ [EVM.toLowerCase()]: 1 }),
+      });
+      expect(
+        await provider({ checkoutDomain: CHECKOUT }).verifyCallback(signedCallback(usdc)),
+      ).toMatchObject({ kind: 'CONFIRMED', coin: 'polygon_usdc', valueCoin: '11.02' });
+      expect(await provider().verifyCallback(signedCallback(usdc))).toMatchObject({
+        reason: 'unexpected_coin',
+      });
+    });
+  });
+
   it("a parameter planted twice: the provider's (last) value wins, as the SDK reads it", async () => {
     const params = paid();
     const rawQuery = `value_coin=999&${Object.entries(params)
