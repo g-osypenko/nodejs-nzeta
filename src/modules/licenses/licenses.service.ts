@@ -6,9 +6,15 @@ import {
   requireUser,
   type AuthUser,
 } from '../../shared/context.js';
-import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type {
+  LicenseRow,
+  LicenseTier,
+  OrderRow,
+  PlanRow,
+  ReadyModel,
+} from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
-import { generateLicenseKey } from '../../shared/license-key.js';
+import { generateLicenseKey, READY_MODELS } from '../../shared/license-key.js';
 import { logger } from '../../shared/logger.js';
 import { centsToDecimal, fromMicros, toMicros } from '../../shared/money.js';
 import {
@@ -42,9 +48,14 @@ import type { WebhookEvent } from './licenses.schemas.js';
 
 export interface LicensesService {
   listPlans(): Promise<PlanRow[]>;
+  /**
+   * A Ready Engine plan needs one of READY_MODELS (it prefixes the key); Engine takes none.
+   * @throws AppError VALIDATION_ERROR | PLAN_NOT_AVAILABLE | IDEMPOTENCY_CONFLICT
+   */
   createOrder(
     planId: string,
     idempotencyKey: string,
+    model: ReadyModel | null,
   ): Promise<{ order: OrderRow; created: boolean }>;
   /** The order, and on a PENDING one the crypto invoice to show. */
   getOrder(id: string): Promise<OrderDetails>;
@@ -302,12 +313,21 @@ export function createLicensesService({
       return repo.listPlans();
     },
 
-    async createOrder(planId, idempotencyKey) {
+    async createOrder(planId, idempotencyKey, model) {
       const user = requireUser();
       const plan = await repo.findPlan(planId);
       if (!plan) throw notFound('Plan');
       if (plan.status !== 'ON_SALE') {
         throw new AppError('PLAN_NOT_AVAILABLE', `Plan ${plan.id} cannot be ordered`);
+      }
+      if (plan.tier === 'READY_ENGINE' && model === null) {
+        throw new AppError(
+          'VALIDATION_ERROR',
+          `Ready Engine includes one ready model: choose ${READY_MODELS.join(', ')}`,
+        );
+      }
+      if (plan.tier !== 'READY_ENGINE' && model !== null) {
+        throw new AppError('VALIDATION_ERROR', `${plan.name} includes no ready model`);
       }
 
       const result = await repo.createOrder({
@@ -316,11 +336,12 @@ export function createLicensesService({
         amountCents: plan.priceCents,
         idempotencyKey,
         processId: currentProcessId(),
+        model,
       });
-      if (!result.created && result.order.planId !== planId) {
+      if (!result.created && (result.order.planId !== planId || result.order.model !== model)) {
         throw new AppError(
           'IDEMPOTENCY_CONFLICT',
-          'Idempotency-Key was already used for another plan',
+          'Idempotency-Key was already used for another plan or model',
         );
       }
       // A replay continues the original checkout process.

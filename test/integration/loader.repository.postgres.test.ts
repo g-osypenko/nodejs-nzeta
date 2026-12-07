@@ -25,15 +25,16 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       hwid: null,
       status: 'UNACTIVATED',
       tier: 'ENGINE',
+      model: null,
       durationDays: 30,
       activatedAt: null,
       expiresAt: null,
       ...patch,
     };
     const [inserted] = await sql<LicenseRow[]>`
-      INSERT INTO licenses (key, hwid, status, tier, duration_days, activated_at, expires_at)
-      VALUES (${row.key}, ${row.hwid}, ${row.status}, ${row.tier}, ${row.durationDays},
-              ${row.activatedAt}, ${row.expiresAt})
+      INSERT INTO licenses (key, hwid, status, tier, model, duration_days, activated_at, expires_at)
+      VALUES (${row.key}, ${row.hwid}, ${row.status}, ${row.tier}, ${row.model},
+              ${row.durationDays}, ${row.activatedAt}, ${row.expiresAt})
       RETURNING *`;
     if (!inserted) throw new Error('insert failed');
     return inserted;
@@ -46,13 +47,15 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       hwid: null,
       status: 'UNACTIVATED',
       tier: 'ENGINE',
+      model: null,
       expiresAt: null,
     });
     const ready = await insertLicense({
-      key: generateLicenseKey('READY_ENGINE'),
+      key: generateLicenseKey('READY_ENGINE', 'RW'),
       tier: 'READY_ENGINE',
+      model: 'RW',
     });
-    expect((await repo.findByKey(ready.key))?.tier).toBe('READY_ENGINE');
+    expect(await repo.findByKey(ready.key)).toMatchObject({ tier: 'READY_ENGINE', model: 'RW' });
     expect(await repo.findByKey('APP-0000-0000-0000')).toBeNull();
   });
 
@@ -64,6 +67,7 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       hwid: 'HWID-PG-0001',
       status: 'ACTIVE',
       tier: 'ENGINE',
+      model: null,
       expiresAt: new Date(now.getTime() + 7 * DAY_MS),
     });
     const [row] = await sql<LicenseRow[]>`SELECT * FROM licenses WHERE id = ${license.id}`;

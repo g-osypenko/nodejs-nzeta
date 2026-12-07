@@ -5,6 +5,7 @@ import type {
   CryptoInvoiceRow,
   LicenseRow,
   LicenseTier,
+  ReadyModel,
   OrderRow,
   PlanRow,
 } from '../../shared/db/rows.js';
@@ -57,13 +58,15 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
     userId: string | null,
     orderId: string | null,
     tier: LicenseTier,
+    model: ReadyModel | null,
     durationDays: number,
-    generateKey: (tier: LicenseTier) => string,
+    generateKey: (tier: LicenseTier, model: ReadyModel | null) => string,
   ): Promise<LicenseRow> {
     for (let attempt = 1; attempt <= MAX_KEY_ATTEMPTS; attempt += 1) {
       const [row] = await tx<LicenseRow[]>`
-        INSERT INTO licenses (key, user_id, order_id, tier, duration_days)
-        VALUES (${generateKey(tier)}, ${userId}, ${orderId}, ${tier}, ${durationDays})
+        INSERT INTO licenses (key, user_id, order_id, tier, model, duration_days)
+        VALUES (${generateKey(tier, model)}, ${userId}, ${orderId}, ${tier}, ${model},
+                ${durationDays})
         ON CONFLICT (key) DO NOTHING
         RETURNING *`;
       if (row) return row;
@@ -75,7 +78,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
   async function payOrder(
     tx: TransactionSql,
     order: PayableOrder,
-    generateKey: (tier: LicenseTier) => string,
+    generateKey: (tier: LicenseTier, model: ReadyModel | null) => string,
   ): Promise<string> {
     if (order.durationDays === null) {
       // createOrder only accepts ON_SALE plans, and a lifetime plan is not sold yet.
@@ -87,6 +90,7 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       order.userId,
       order.id,
       order.tier,
+      order.model,
       order.durationDays,
       generateKey,
     );
@@ -148,9 +152,9 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
     createOrder(order) {
       return withRetry('createOrder', async () => {
         const [inserted] = await sql<OrderRow[]>`
-          INSERT INTO orders (user_id, plan_id, amount_cents, idempotency_key, process_id)
+          INSERT INTO orders (user_id, plan_id, amount_cents, idempotency_key, process_id, model)
           VALUES (${order.userId}, ${order.planId}, ${order.amountCents},
-                  ${order.idempotencyKey}, ${order.processId})
+                  ${order.idempotencyKey}, ${order.processId}, ${order.model})
           ON CONFLICT (user_id, idempotency_key) DO NOTHING
           RETURNING *`;
         if (inserted) return { order: inserted, created: true };
@@ -479,7 +483,8 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
           const [owner] = await tx`SELECT 1 FROM users WHERE id = ${userId} FOR KEY SHARE`;
           if (!owner) throw notFound('User');
         }
-        return insertLicense(tx, userId, null, tier, durationDays, generateKey);
+        // Issued by an admin: no ready model, the key keeps the product prefix.
+        return insertLicense(tx, userId, null, tier, null, durationDays, generateKey);
       });
     },
 

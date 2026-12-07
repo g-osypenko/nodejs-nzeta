@@ -23,10 +23,22 @@ describe('license key', () => {
     },
   );
 
+  it.each(['OW', 'RW', 'AL'] as const)(
+    'a Ready Engine key bought with the %s model carries its code as the prefix',
+    (model) => {
+      const key = generateLicenseKey('READY_ENGINE', model);
+      expect(key).toMatch(new RegExp(`^${model}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$`));
+      expect(key).toMatch(LICENSE_KEY_PATTERN);
+    },
+  );
+
   it.each([
     ['APP-0A1B-2C3D-4E5F', true], // legacy keys stay valid
     ['EN-0A1B-2C3D-4E5F', true],
     ['RE-0A1B-2C3D-4E5F', true],
+    ['OW-0A1B-2C3D-4E5F', true],
+    ['RW-0A1B-2C3D-4E5F', true],
+    ['AL-0A1B-2C3D-4E5F', true],
     ['XX-0A1B-2C3D-4E5F', false],
     ['RE0A1B-2C3D-4E5F', false],
     ['app-0a1b-2c3d-4e5f', false],

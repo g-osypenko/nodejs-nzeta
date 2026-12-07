@@ -1,4 +1,4 @@
-import type { LicenseStatus, LicenseTier } from '../../shared/db/rows.js';
+import type { LicenseStatus, LicenseTier, ReadyModel } from '../../shared/db/rows.js';
 
 /** Narrow read model of a license for the hot handshake path (ADR 0003: loader does not import licenses). */
 export interface LoaderLicense {
@@ -6,6 +6,7 @@ export interface LoaderLicense {
   hwid: string | null;
   status: LicenseStatus;
   tier: LicenseTier;
+  model: ReadyModel | null;
   expiresAt: Date | null;
 }
 
