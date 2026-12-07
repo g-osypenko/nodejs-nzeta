@@ -215,6 +215,32 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       return { kind: 'PAID', licenseKey: license.key };
     },
 
+    async findPurchaseReceipt(orderId) {
+      const order = store.orders.get(orderId);
+      if (!order || order.status !== 'PAID' || order.paidAt === null) return null;
+      const user = store.users.get(order.userId);
+      const plan = store.plans.get(order.planId);
+      const license = [...store.licenses.values()].find((l) => l.orderId === orderId);
+      if (!user || !plan || !license) return null;
+      const paying = [...store.cryptoInvoices.values()].find(
+        (i) => i.orderId === orderId && i.paidAt !== null,
+      );
+      return {
+        orderId,
+        email: user.email,
+        licenseKey: license.key,
+        tier: license.tier,
+        planId: plan.id,
+        planName: plan.name,
+        durationDays: license.durationDays,
+        priceCents: order.amountCents,
+        paidAt: order.paidAt,
+        crypto: paying
+          ? { method: paying.method, received: fromMicros(receivedMicros(paying.id)) }
+          : null,
+      };
+    },
+
     async listExtraPayments({ minExtra, limit, offset }) {
       const min = toMicros(minExtra);
       const rows: ExtraPayment[] = [];

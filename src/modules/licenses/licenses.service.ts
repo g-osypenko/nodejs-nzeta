@@ -29,6 +29,7 @@ import type {
   UserFilter,
   UserWithLicenseCount,
 } from './licenses.repository.js';
+import type { PurchaseMailer } from './licenses.mailer.js';
 import type { WebhookEvent } from './licenses.schemas.js';
 
 export interface LicensesService {
@@ -71,6 +72,8 @@ export interface LicensesServiceDeps {
   repo: LicensesRepository;
   webhookSecret: string;
   payments: PaymentProvider;
+  /** The letter with the key once an order is paid. */
+  mailer: PurchaseMailer;
   /** Clock for invoice expiry; tests pass a fixed one. */
   now?: () => Date;
 }
@@ -152,8 +155,27 @@ export function createLicensesService({
   repo,
   webhookSecret,
   payments,
+  mailer,
   now: clock = (): Date => new Date(),
 }: LicensesServiceDeps): LicensesService {
+  /**
+   * Runs after the payment is committed. A letter that fails is logged, never thrown: the payment
+   * stands, the provider must still get its "ok", and the key is on the buyer's licenses page.
+   */
+  async function sendPurchaseEmail(orderId: string): Promise<void> {
+    try {
+      const receipt = await repo.findPurchaseReceipt(orderId);
+      if (!receipt) {
+        logger.error({ orderId }, 'paid order has no receipt: purchase email not sent');
+        return;
+      }
+      await mailer.sendPurchase(receipt);
+      logger.info({ orderId }, 'purchase email sent');
+    } catch (err) {
+      logger.error({ err, orderId }, 'purchase email failed: the key is still on the site');
+    }
+  }
+
   const service: LicensesService = {
     async listPlans() {
       return repo.listPlans();
@@ -209,6 +231,7 @@ export function createLicensesService({
         { orderId: order.id, eventId: event.eventId, outcome: outcome.kind },
         'payment event applied',
       );
+      if (outcome.kind === 'PAID') await sendPurchaseEmail(order.id);
       return outcome;
     },
 
@@ -338,6 +361,7 @@ export function createLicensesService({
       } else {
         logger.info(log, 'crypto payment applied');
       }
+      if (outcome.kind === 'PAID') await sendPurchaseEmail(invoice.orderId);
       return outcome.kind;
     },
 
