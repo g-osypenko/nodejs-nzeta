@@ -124,6 +124,14 @@ const uk = {
     feesNote:
       'У суму вже входять комісії платіжного провайдера й мережі. Якщо біржа знімає комісію за виведення з суми, надішліть стільки, щоб дійшло не менше вказаного; недостачу можна доплатити на ту саму адресу.',
     waiting: 'Чекаємо на переказ… сторінка оновлюється сама.',
+    validFor: (time: string): string => `Сума й адреса дійсні ще ${time}.`,
+    expired:
+      'Час на оплату минув. Якщо ви вже надіслали USDT, нічого не робіть: платіж зарахується, щойно мережа його підтвердить. Якщо ні, оберіть мережу ще раз, і ми покажемо актуальну суму.',
+    partial: (received: string, amount: string): string => `Отримано ${received} з ${amount} USDT.`,
+    sendRest: 'Надішліть ще',
+    sameAddress: 'на ту саму адресу',
+    support: (orderId: string): string =>
+      `Якщо ви надіслали повну суму, а бачите це повідомлення, напишіть у підтримку й вкажіть номер замовлення: ${orderId}.`,
     devPay: 'Локально (фейковий провайдер) оплату імітує команда:',
     refresh: 'Оновити стан',
     paid: 'оплачено',
@@ -172,6 +180,8 @@ const uk = {
     PAYMENT_METHOD_UNAVAILABLE: 'Ця мережа зараз не приймається. Оберіть іншу.',
     PAYMENTS_UNAVAILABLE: 'Платіжний провайдер не відповідає. Спробуйте за хвилину.',
     ORDER_NOT_PAYABLE: 'Замовлення вже закрите. Оновіть сторінку.',
+    ORDER_PARTLY_PAID:
+      'На це замовлення вже надійшла частина оплати в іншій мережі. Доплатіть туди ж.',
   } as Record<string, string>,
 };
 
@@ -285,6 +295,14 @@ const en: Messages = {
     feesNote:
       'The amount already includes the payment provider and network fees. If your exchange takes its withdrawal fee out of the amount, send enough for at least this much to arrive; you can top up a shortfall to the same address.',
     waiting: 'Waiting for the transfer… this page refreshes by itself.',
+    validFor: (time) => `The amount and address are valid for ${time} more.`,
+    expired:
+      'Time to pay is over. If you have already sent USDT, do nothing: the payment will be credited as soon as the network confirms it. If not, choose the network again and we will show the current amount.',
+    partial: (received, amount) => `Received ${received} of ${amount} USDT.`,
+    sendRest: 'Send another',
+    sameAddress: 'to the same address',
+    support: (orderId) =>
+      `If you sent the full amount and still see this message, contact support with the order number: ${orderId}.`,
     devPay: 'Locally (fake provider) simulate the payment with:',
     refresh: 'Refresh',
     paid: 'paid',
@@ -334,6 +352,8 @@ const en: Messages = {
     PAYMENT_METHOD_UNAVAILABLE: 'This network is not accepted right now. Choose another one.',
     PAYMENTS_UNAVAILABLE: 'The payment provider does not answer. Try again in a minute.',
     ORDER_NOT_PAYABLE: 'The order is already closed. Reload the page.',
+    ORDER_PARTLY_PAID:
+      'Part of this order is already paid on another network. Send the rest there.',
   },
 };
 

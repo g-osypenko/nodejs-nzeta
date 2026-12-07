@@ -43,6 +43,8 @@ export interface Order {
   createdAt: string;
   paidAt: string | null;
   licenseKey: string | null;
+  /** GET /orders/:id only: the crypto invoice to show while the order is PENDING. */
+  crypto?: CryptoInvoice | null;
 }
 
 export interface License {
@@ -72,6 +74,13 @@ export interface CryptoInvoice {
   /** Exact amount, decimal string in the token. */
   amount: string;
   address: string;
+  /** AWAITING: pay `amount`; PARTIAL: send `remaining` to the same address; EXPIRED: choose again. */
+  status: 'AWAITING' | 'PARTIAL' | 'EXPIRED';
+  received: string;
+  remaining: string;
+  /** From the server's clock; `null` once money arrived (the invoice no longer expires). */
+  secondsLeft: number | null;
+  expiresAt: string | null;
   createdAt: string;
 }
 
