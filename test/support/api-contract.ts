@@ -678,6 +678,37 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         ).toBe('VALIDATION_ERROR');
       });
 
+      it('support: admin finds an order by the key the buyer quotes, opens it; a buyer cannot', async () => {
+        const { orderId, key } = await buyLicense();
+        const list = await call('GET', `/api/v1/admin/orders?key=${key.toLowerCase()}`, {
+          token: adminToken,
+        });
+        expect(list.statusCode).toBe(200);
+        expect(list.json<Json[]>().map((o) => [o['id'], o['ownerEmail'], o['licenseKey']])).toEqual(
+          [[orderId, email.toLowerCase(), key]],
+        );
+        const one = await call('GET', `/api/v1/admin/orders/${orderId}`, { token: adminToken });
+        expect(body(one)).toMatchObject({
+          id: orderId,
+          status: 'PAID',
+          license: { key },
+          invoices: [],
+        });
+        expect(code(await call('GET', `/api/v1/admin/orders/${orderId}`, { token }))).toBe(
+          'FORBIDDEN',
+        );
+        expect(
+          code(await call('GET', '/api/v1/admin/orders?status=LOST', { token: adminToken })),
+        ).toBe('VALIDATION_ERROR');
+        const refund = (payload: unknown): Promise<LightMyRequestResponse> =>
+          call('POST', `/api/v1/admin/payments/extra/${randomUUID()}/refund`, {
+            token: adminToken,
+            body: payload,
+          });
+        expect(code(await refund({ amount: '-1' }))).toBe('VALIDATION_ERROR');
+        expect(code(await refund({ amount: '1.5', note: 'tx' }))).toBe('NOT_FOUND');
+      });
+
       it('admin finds a user by part of the email, issues to the found id, filters the registry by email', async () => {
         const part = email.slice(0, 20).toUpperCase(); // typed in any case
         const res = await call('GET', `/api/v1/admin/users?email=${encodeURIComponent(part)}`, {

@@ -2,6 +2,11 @@ import type { FastifyPluginAsync } from 'fastify';
 import {
   AdminExtraPaymentsQuery,
   AdminListQuery,
+  AdminOrdersQuery,
+  InvoiceIdParams,
+  RefundBody,
+  toAdminOrderDetailsDto,
+  toAdminOrderDto,
   AdminUsersQuery,
   CryptoInvoiceBody,
   CreateOrderBody,
@@ -97,6 +102,21 @@ export function licensesRoutes(licenses: LicensesService): FastifyPluginAsync {
         toExtraPaymentDto,
       ),
     );
+
+    app.post('/admin/payments/extra/:invoiceId/refund', async (request) => {
+      const { invoiceId } = InvoiceIdParams.parse(request.params);
+      return licenses.adminMarkRefunded({ invoiceId, ...RefundBody.parse(request.body ?? {}) });
+    });
+
+    app.get('/admin/orders', async (request) => {
+      const { key, ...filter } = AdminOrdersQuery.parse(request.query);
+      return (await licenses.adminOrders({ ...filter, licenseKey: key })).map(toAdminOrderDto);
+    });
+
+    app.get('/admin/orders/:id', async (request) => {
+      const { id } = IdParams.parse(request.params);
+      return toAdminOrderDetailsDto(await licenses.adminOrder(id));
+    });
 
     app.get('/admin/users', async (request) =>
       (await licenses.adminUsers(AdminUsersQuery.parse(request.query))).map(toAdminUserDto),

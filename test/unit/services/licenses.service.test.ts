@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   createFakePaymentProvider,
@@ -704,6 +705,99 @@ describe('licenses.service', () => {
             runAs(alice, () => svc.adminExtraPayments({ minExtra: '0', limit: 20, offset: 0 })),
           ),
         ).toBe('FORBIDDEN');
+      });
+
+      /** One paid order with an overpayment on TRON and a second payment on TON, one open order. */
+      const paidTwice = async (): Promise<{
+        orderId: string;
+        tron: CryptoPayment;
+        ton: CryptoPayment;
+        open: CryptoPayment;
+      }> => {
+        const { order: o } = await order(alice);
+        const tron = (await choose(o.id, 'trc20_usdt')).invoice;
+        const ton = (await choose(o.id, 'ton_usdt')).invoice;
+        const open = (await choose((await order(alice, 'engine-monthly', 'idem-open')).order.id))
+          .invoice;
+        await callback({ ...open, address: open.addressIn }, 'tx-open', '5');
+        await callback({ ...tron, address: tron.addressIn }, 'tx-a', '15');
+        await callback({ ...ton, address: ton.addressIn }, 'tx-b', '11.13');
+        return { orderId: o.id, tron, ton, open };
+      };
+      const mark = (
+        invoiceId: string,
+        amount: string | null = null,
+        note: string | null = null,
+      ): ReturnType<LicensesService['adminMarkRefunded']> =>
+        runAs(admin, () => svc.adminMarkRefunded({ invoiceId, amount, note }));
+      const extraList = (): ReturnType<LicensesService['adminExtraPayments']> =>
+        runAs(admin, () => svc.adminExtraPayments({ minExtra: '0.01', limit: 20, offset: 0 }));
+
+      it('admin marks refunds: all or part; later money shows up again; the limits hold', async () => {
+        const { tron, ton, open } = await paidTwice();
+
+        expect(await mark(tron.id, null, 'refund tx 0xabc')).toEqual({
+          invoiceId: tron.id,
+          refunded: '3.87',
+          remaining: '0',
+        });
+        expect(await mark(ton.id, '5')).toMatchObject({ refunded: '5', remaining: '6.13' });
+        expect((await extraList()).map((e) => [e.method, e.extra, e.refunded])).toEqual([
+          ['ton_usdt', '6.13', '5'],
+        ]);
+
+        expect(await codeOf(mark(ton.id, '7'))).toBe('REFUND_NOT_ALLOWED'); // more than is left
+        expect(await codeOf(mark(tron.id))).toBe('REFUND_NOT_ALLOWED'); // nothing left
+        expect(await codeOf(mark(open.id))).toBe('REFUND_NOT_ALLOWED'); // order still open
+        expect(await codeOf(mark(randomUUID()))).toBe('NOT_FOUND');
+        expect(
+          await codeOf(
+            runAs(alice, () =>
+              svc.adminMarkRefunded({ invoiceId: ton.id, amount: null, note: null }),
+            ),
+          ),
+        ).toBe('FORBIDDEN');
+
+        // money that arrives after a refund is extra again
+        await callback({ ...tron, address: tron.addressIn }, 'tx-c', '2');
+        expect((await extraList()).find((e) => e.method === 'trc20_usdt')).toMatchObject({
+          extra: '2',
+          refunded: '3.87',
+        });
+      });
+
+      it('admin orders: search by email, key and status; one order with license, invoices and transactions', async () => {
+        const { orderId, tron, ton, open } = await paidTwice();
+        await mark(ton.id, null, 'sent back');
+        const email = store.users.get(alice.id)?.email ?? '';
+        const key = [...store.licenses.values()].find((l) => l.orderId === orderId)?.key ?? '';
+
+        const byKey = await runAs(admin, () =>
+          svc.adminOrders({ licenseKey: key, limit: 20, offset: 0 }),
+        );
+        expect(byKey.map((o) => [o.id, o.ownerEmail, o.cryptoReceived])).toEqual([
+          [orderId, email, '26.13'],
+        ]);
+        const pendingByEmail = await runAs(admin, () =>
+          svc.adminOrders({ email: email.slice(0, 6), status: 'PENDING', limit: 20, offset: 0 }),
+        );
+        expect(pendingByEmail.map((o) => o.id)).toEqual([open.orderId]);
+
+        const details = await runAs(admin, () => svc.adminOrder(orderId));
+        expect(details.license?.key).toBe(key);
+        expect(
+          details.invoices
+            .map((i) => [i.method, i.status, i.received, i.refundedCoin, i.refundNote])
+            .sort(),
+        ).toEqual([
+          ['ton_usdt', 'EXTRA', '11.13', '11.13', 'sent back'],
+          ['trc20_usdt', 'PAID', '15', null, null],
+        ]);
+        expect(details.invoices.find((i) => i.id === tron.id)?.receipts.map((r) => r.txid)).toEqual(
+          ['tx-a'],
+        );
+        expect(await codeOf(runAs(admin, () => svc.adminOrder(randomUUID())))).toBe('NOT_FOUND');
+        expect(await codeOf(runAs(alice, () => svc.adminOrder(orderId)))).toBe('FORBIDDEN');
       });
     });
   });

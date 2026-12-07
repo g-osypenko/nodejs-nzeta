@@ -371,5 +371,63 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       });
       expect((await repo.findPurchaseReceipt(byWebhook.id))?.crypto).toBeNull();
     });
+
+    it('admin: orders by key and email in one query; one order with transactions; refund marks', async () => {
+      const { order } = await newOrder();
+      const tron = await newInvoice(order.id, 'trc20_usdt');
+      const ton = await newInvoice(order.id, 'ton_usdt');
+      const paid = await receive(tron.id, 'tx-a', '15');
+      await receive(ton.id, 'tx-b', '11.13');
+      const key = paid.kind === 'PAID' ? paid.licenseKey : 'x';
+
+      const ctx = createContext();
+      const byKey = await runWithContext(ctx, () =>
+        repo.listAdminOrders({
+          licenseKey: key,
+          email: user.email.slice(0, 8),
+          limit: 10,
+          offset: 0,
+        }),
+      );
+      expect(ctx.dbQueries).toBe(1);
+      expect(byKey.map((o) => [o.id, o.ownerEmail, o.licenseKey, o.cryptoReceived])).toEqual([
+        [order.id, user.email, key, '26.13'],
+      ]);
+      expect(
+        await repo.listAdminOrders({ licenseKey: 'EN-0000-0000-0000', limit: 10, offset: 0 }),
+      ).toEqual([]);
+
+      expect(
+        await repo.markRefunded({ invoiceId: tron.id, amount: null, note: '0xrefund' }),
+      ).toEqual({ invoiceId: tron.id, refunded: '3.87', remaining: '0' });
+      expect(await repo.markRefunded({ invoiceId: ton.id, amount: '1.5', note: null })).toEqual({
+        invoiceId: ton.id,
+        refunded: '1.5',
+        remaining: '9.63',
+      });
+      expect(await codeOf(repo.markRefunded({ invoiceId: ton.id, amount: '10', note: null }))).toBe(
+        'REFUND_NOT_ALLOWED',
+      );
+      const extra = (await repo.listExtraPayments({ minExtra: '0.01', limit: 100, offset: 0 }))
+        .filter((e) => e.orderId === order.id)
+        .map((e) => [e.method, e.extra, e.refunded]);
+      expect(extra).toEqual([['ton_usdt', '9.63', '1.5']]);
+
+      const details = await repo.findAdminOrder(order.id);
+      expect(details?.license?.key).toBe(key);
+      const tronView = details?.invoices.find((i) => i.id === tron.id);
+      expect(tronView).toMatchObject({
+        received: '15',
+        refundedCoin: '3.87',
+        refundNote: '0xrefund',
+      });
+      expect(tronView?.receipts).toEqual([
+        { txid: 'tx-a', valueCoin: '15', receivedAt: expect.any(Date) as Date },
+      ]);
+      expect(details?.invoices.find((i) => i.id === ton.id)?.receipts.map((r) => r.txid)).toEqual([
+        'tx-b',
+      ]);
+      expect(await repo.findAdminOrder(randomUUID())).toBeNull();
+    });
   });
 });

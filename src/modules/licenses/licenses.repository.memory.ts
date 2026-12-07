@@ -9,7 +9,13 @@ import type {
 } from '../../shared/db/rows.js';
 import { fromMicros, normalizeDecimal, toMicros } from '../../shared/money.js';
 import { AppError, notFound } from '../../shared/errors.js';
-import type { CryptoInvoiceView, ExtraPayment, LicensesRepository } from './licenses.repository.js';
+import {
+  refundAmount,
+  type AdminOrderRow,
+  type CryptoInvoiceView,
+  type ExtraPayment,
+  type LicensesRepository,
+} from './licenses.repository.js';
 
 const compare = (x: string | number, y: string | number): number => (x < y ? -1 : x > y ? 1 : 0);
 
@@ -34,6 +40,18 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
     ...invoice,
     received: fromMicros(receivedMicros(invoice.id)),
   });
+
+  const adminOrderOf = (order: OrderRow): AdminOrderRow => {
+    const invoiceIds = [...store.cryptoInvoices.values()]
+      .filter((i) => i.orderId === order.id)
+      .map((i) => i.id);
+    return {
+      ...order,
+      ownerEmail: store.users.get(order.userId)?.email ?? '',
+      licenseKey: [...store.licenses.values()].find((l) => l.orderId === order.id)?.key ?? null,
+      cryptoReceived: fromMicros(invoiceIds.reduce((sum, id) => sum + receivedMicros(id), 0n)),
+    };
+  };
 
   const keyExists = (key: string): boolean =>
     [...store.licenses.values()].some((l) => l.key === key);
@@ -156,6 +174,9 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         amountDue: normalizeDecimal(invoice.amountDue),
         createdAt: new Date(),
         paidAt: null,
+        refundedCoin: null,
+        refundedAt: null,
+        refundNote: null,
       };
       store.cryptoInvoices.set(row.id, row);
       return viewOf(row);
@@ -250,7 +271,8 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         const last = receipts.at(-1);
         if (!order || order.status === 'PENDING' || !last) continue;
         const received = receivedMicros(invoice.id);
-        const extra = received - (invoice.paidAt ? toMicros(invoice.amountDue) : 0n);
+        const refunded = toMicros(invoice.refundedCoin ?? '0');
+        const extra = received - (invoice.paidAt ? toMicros(invoice.amountDue) : 0n) - refunded;
         if (extra < min) continue;
         rows.push({
           invoiceId: invoice.id,
@@ -262,6 +284,7 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
           amountDue: invoice.amountDue,
           received: fromMicros(received),
           extra: fromMicros(extra),
+          refunded: fromMicros(refunded),
           paidOrder: invoice.paidAt !== null,
           txids: receipts.map((r) => r.txid),
           lastReceivedAt: last.receivedAt,
@@ -274,6 +297,56 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
             compare(a.invoiceId, b.invoiceId),
         )
         .slice(offset, offset + limit);
+    },
+
+    async listAdminOrders({ email, licenseKey, status, limit, offset }) {
+      return [...store.orders.values()]
+        .map(adminOrderOf)
+        .filter((o) => status === undefined || o.status === status)
+        .filter((o) => email === undefined || o.ownerEmail.includes(email))
+        .filter((o) => licenseKey === undefined || o.licenseKey === licenseKey)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || compare(a.id, b.id))
+        .slice(offset, offset + limit);
+    },
+
+    async findAdminOrder(id) {
+      const order = store.orders.get(id);
+      if (!order) return null;
+      const invoices = await repository.listCryptoInvoices(id);
+      return {
+        ...adminOrderOf(order),
+        license: [...store.licenses.values()].find((l) => l.orderId === id) ?? null,
+        invoices: invoices.map((i) => ({
+          ...i,
+          receipts: receiptsOf(i.id).map((r) => ({
+            txid: r.txid,
+            valueCoin: r.valueCoin,
+            receivedAt: r.receivedAt,
+          })),
+        })),
+      };
+    },
+
+    async markRefunded({ invoiceId, amount, note }) {
+      const invoice = store.cryptoInvoices.get(invoiceId);
+      if (!invoice) throw notFound('Invoice');
+      const order = store.orders.get(invoice.orderId);
+      if (!order) throw notFound('Order');
+      const refunded = toMicros(invoice.refundedCoin ?? '0');
+      const extra =
+        receivedMicros(invoiceId) - (invoice.paidAt ? toMicros(invoice.amountDue) : 0n) - refunded;
+      const marked = refundAmount(order.status, extra, amount);
+      store.cryptoInvoices.set(invoiceId, {
+        ...invoice,
+        refundedCoin: fromMicros(refunded + marked),
+        refundedAt: new Date(),
+        refundNote: note ?? invoice.refundNote,
+      });
+      return {
+        invoiceId,
+        refunded: fromMicros(refunded + marked),
+        remaining: fromMicros(extra - marked),
+      };
     },
 
     async listUserLicenses(userId) {

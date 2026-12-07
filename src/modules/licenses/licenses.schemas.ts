@@ -2,11 +2,12 @@ import { z } from 'zod';
 import type { LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { isExpired } from '../../shared/license-key.js';
 import type {
+  AdminOrderRow,
   ExtraPayment,
   OrderWithLicense,
   UserWithLicenseCount,
 } from './licenses.repository.js';
-import type { CryptoPayment, OrderDetails } from './licenses.service.js';
+import type { AdminOrderView, CryptoPayment, OrderDetails } from './licenses.service.js';
 
 export const IdParams = z.object({ id: z.uuid() });
 
@@ -87,6 +88,81 @@ export const AdminExtraPaymentsQuery = z.object({
   ...page,
 });
 
+const Decimal = z.string().regex(/^\d{1,9}(\.\d{1,6})?$/, 'a non-negative decimal, up to 6 places');
+
+export const InvoiceIdParams = z.object({ invoiceId: z.uuid() });
+
+/** Mark a refund: `amount` defaults to everything still to refund; `note` e.g. the refund txid. */
+export const RefundBody = z.object({
+  amount: Decimal.nullable().default(null),
+  note: z.string().trim().min(1).max(500).nullable().default(null),
+});
+
+export const AdminOrdersQuery = z.object({
+  email: EmailPart,
+  key: z.string().trim().toUpperCase().min(1).max(64).optional(),
+  status: z.enum(['PENDING', 'PAID', 'FAILED']).optional(),
+  ...page,
+});
+
+export interface AdminOrderDto extends OrderDto {
+  ownerEmail: string;
+  cryptoReceived: string;
+}
+
+export function toAdminOrderDto(o: AdminOrderRow): AdminOrderDto {
+  return { ...toOrderDto(o), ownerEmail: o.ownerEmail, cryptoReceived: o.cryptoReceived };
+}
+
+export interface AdminInvoiceDto {
+  id: string;
+  method: string;
+  address: string;
+  amount: string;
+  /** PAID (paid the order) | EXTRA (money to refund) | AWAITING | PARTIAL | EXPIRED */
+  status: string;
+  received: string;
+  remaining: string;
+  createdAt: string;
+  expiresAt: string | null;
+  paidAt: string | null;
+  refunded: string;
+  refundedAt: string | null;
+  refundNote: string | null;
+  receipts: { txid: string; amount: string; receivedAt: string }[];
+}
+
+/** GET /admin/orders/:id: the order, its license and every invoice with its transactions. */
+export function toAdminOrderDetailsDto(o: AdminOrderView): AdminOrderDto & {
+  license: LicenseDto | null;
+  invoices: AdminInvoiceDto[];
+} {
+  return {
+    ...toAdminOrderDto(o),
+    license: o.license ? toLicenseDto(o.license) : null,
+    invoices: o.invoices.map((i) => ({
+      id: i.id,
+      method: i.method,
+      address: i.addressIn,
+      amount: i.amountDue,
+      status: i.status,
+      received: i.received,
+      remaining: i.remaining,
+      createdAt: i.createdAt.toISOString(),
+      expiresAt: i.expiresAt?.toISOString() ?? null,
+      paidAt: i.paidAt?.toISOString() ?? null,
+      refunded: i.refundedCoin ?? '0',
+      refundedAt: i.refundedAt?.toISOString() ?? null,
+      refundNote: i.refundNote,
+      receipts: i.receipts.map((r) => ({
+        txid: r.txid,
+        amount: r.valueCoin,
+        receivedAt: r.receivedAt.toISOString(),
+      })),
+    })),
+  };
+}
+
 export interface ExtraPaymentDto {
   invoiceId: string;
   orderId: string;
@@ -97,6 +173,7 @@ export interface ExtraPaymentDto {
   amountDue: string;
   received: string;
   extra: string;
+  refunded: string;
   paidOrder: boolean;
   txids: string[];
   lastReceivedAt: string;
@@ -113,6 +190,7 @@ export function toExtraPaymentDto(p: ExtraPayment): ExtraPaymentDto {
     amountDue: p.amountDue,
     received: p.received,
     extra: p.extra,
+    refunded: p.refunded,
     paidOrder: p.paidOrder,
     txids: p.txids,
     lastReceivedAt: p.lastReceivedAt.toISOString(),

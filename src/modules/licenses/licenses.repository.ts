@@ -1,6 +1,9 @@
 import type { UserRole } from '../../shared/context.js';
+import { AppError } from '../../shared/errors.js';
+import { fromMicros, toMicros } from '../../shared/money.js';
 import type {
   CryptoInvoiceRow,
+  CryptoReceiptRow,
   LicenseRow,
   LicenseStatus,
   LicenseTier,
@@ -111,13 +114,87 @@ export interface ExtraPayment {
   addressIn: string;
   amountDue: string;
   received: string;
-  /** What to refund: received − amountDue on the paying invoice, all of it on any other. */
+  /**
+   * Still to refund: received − amountDue on the paying invoice (all of it on any other), minus
+   * what was already marked as refunded.
+   */
   extra: string;
+  /** Already marked as refunded. */
+  refunded: string;
   /** This invoice paid the order (the extra is an overpayment). */
   paidOrder: boolean;
   /** Incoming transactions, oldest first: look up the sender in a block explorer. */
   txids: string[];
   lastReceivedAt: Date;
+}
+
+export interface AdminOrderFilter {
+  /** Part of the buyer's email (lowercase). */
+  email?: string | undefined;
+  /** Exact license key: the buyer quotes it in support. */
+  licenseKey?: string | undefined;
+  status?: 'PENDING' | 'PAID' | 'FAILED' | undefined;
+  limit: number;
+  offset: number;
+}
+
+/** Admin order list read model: order, buyer, key and crypto received, one query. */
+export interface AdminOrderRow extends OrderRow {
+  ownerEmail: string;
+  licenseKey: string | null;
+  /** Sum of every crypto transaction for this order (decimal string). */
+  cryptoReceived: string;
+}
+
+export interface AdminInvoiceView extends CryptoInvoiceView {
+  /** Incoming transactions, oldest first. */
+  receipts: Omit<CryptoReceiptRow, 'invoiceId'>[];
+}
+
+/** Everything support needs about one order. */
+export interface AdminOrderDetails extends AdminOrderRow {
+  license: LicenseRow | null;
+  /** Newest first. */
+  invoices: AdminInvoiceView[];
+}
+
+export interface RefundMark {
+  invoiceId: string;
+  /** Decimal string; `null` = everything still to refund on this invoice. */
+  amount: string | null;
+  note: string | null;
+}
+
+export interface RefundResult {
+  invoiceId: string;
+  /** Total marked as refunded on this invoice, this mark included. */
+  refunded: string;
+  /** Extra money still to refund after this mark. */
+  remaining: string;
+}
+
+/**
+ * How much a refund mark adds, in micro-units: the requested amount, or all the extra money when
+ * none is given. Shared by both data sources so they refuse the same marks.
+ * @throws AppError REFUND_NOT_ALLOWED
+ */
+export function refundAmount(
+  orderStatus: string,
+  extraMicros: bigint,
+  amount: string | null,
+): bigint {
+  if (orderStatus === 'PENDING') {
+    throw new AppError('REFUND_NOT_ALLOWED', 'The order is still open: its money is not extra yet');
+  }
+  if (extraMicros <= 0n) throw new AppError('REFUND_NOT_ALLOWED', 'Nothing left to refund here');
+  const wanted = amount === null ? extraMicros : toMicros(amount);
+  if (wanted <= 0n || wanted > extraMicros) {
+    throw new AppError(
+      'REFUND_NOT_ALLOWED',
+      `Refund ${fromMicros(wanted)} is not between 0 and ${fromMicros(extraMicros)}`,
+    );
+  }
+  return wanted;
 }
 
 /** Everything the letter after a paid order needs, produced by one query. */
@@ -189,6 +266,15 @@ export interface LicensesRepository {
   recordCryptoReceipt(input: CryptoReceiptInput): Promise<CryptoReceiptOutcome>;
   /** A PAID order with its buyer, plan, license and paying invoice; `null` if not paid. */
   findPurchaseReceipt(orderId: string): Promise<PurchaseReceipt | null>;
+  /** Orders for support, newest first; one query. */
+  listAdminOrders(filter: AdminOrderFilter): Promise<AdminOrderRow[]>;
+  /** One order with its buyer, license, invoices and every transaction; `null` if unknown. */
+  findAdminOrder(id: string): Promise<AdminOrderDetails | null>;
+  /**
+   * Atomic (order row lock): adds to the refunded total of an invoice of a closed order.
+   * @throws AppError NOT_FOUND | REFUND_NOT_ALLOWED (order still open, nothing extra, more than extra)
+   */
+  markRefunded(mark: RefundMark): Promise<RefundResult>;
   /** Money to refund by hand, newest receipt first; one query. */
   listExtraPayments(filter: ExtraPaymentFilter): Promise<ExtraPayment[]>;
   /** One query regardless of page size (no N+1, spec.md §4.8). */

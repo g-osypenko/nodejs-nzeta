@@ -17,6 +17,9 @@ import {
   type RawCallback,
 } from './licenses.payments.js';
 import type {
+  AdminOrderDetails,
+  AdminOrderFilter,
+  AdminOrderRow,
   CryptoInvoiceView,
   CryptoReceiptOutcome,
   ExtraPayment,
@@ -26,6 +29,8 @@ import type {
   LicenseWithOwner,
   OrderWithLicense,
   PaymentOutcome,
+  RefundMark,
+  RefundResult,
   UserFilter,
   UserWithLicenseCount,
 } from './licenses.repository.js';
@@ -57,6 +62,12 @@ export interface LicensesService {
   handleCryptoCallback(callback: RawCallback): Promise<CryptoCallbackResult>;
   /** Money received that must be refunded by hand (paid twice, another network, overpaid). */
   adminExtraPayments(filter: ExtraPaymentFilter): Promise<ExtraPayment[]>;
+  /** Marks extra money of one invoice as refunded (the refund itself is done in a wallet). */
+  adminMarkRefunded(mark: RefundMark): Promise<RefundResult>;
+  /** Orders for support: by buyer email, license key or status. */
+  adminOrders(filter: AdminOrderFilter): Promise<AdminOrderRow[]>;
+  /** One order with everything support needs, invoices with their state at this moment. */
+  adminOrder(id: string): Promise<AdminOrderView>;
   adminList(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
   adminUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
   adminIssue(input: {
@@ -104,6 +115,19 @@ export interface CryptoPayment extends CryptoInvoiceView {
 export interface OrderDetails extends OrderWithLicense {
   /** The invoice to show on a PENDING order; `null` if there is none or the order is closed. */
   crypto: CryptoPayment | null;
+}
+
+/**
+ * PAID — this invoice paid the order; EXTRA — money on an invoice of a closed order that did not
+ * pay it (to refund); otherwise its state as the buyer would see it.
+ */
+export type AdminInvoiceStatus = CryptoInvoiceStatus | 'PAID' | 'EXTRA';
+
+export interface AdminOrderView extends Omit<AdminOrderDetails, 'invoices'> {
+  invoices: (AdminOrderDetails['invoices'][number] & {
+    status: AdminInvoiceStatus;
+    remaining: string;
+  })[];
 }
 
 /** Rows older than migration 005 have no expires_at until the data phase fills it. */
@@ -375,6 +399,34 @@ export function createLicensesService({
     async adminExtraPayments(filter) {
       requireRole('ADMIN');
       return repo.listExtraPayments(filter);
+    },
+
+    async adminMarkRefunded(mark) {
+      requireRole('ADMIN');
+      const result = await repo.markRefunded(mark);
+      logger.info({ ...result, note: mark.note }, 'crypto refund marked');
+      return result;
+    },
+
+    async adminOrders(filter) {
+      requireRole('ADMIN');
+      return repo.listAdminOrders(filter);
+    },
+
+    async adminOrder(id) {
+      requireRole('ADMIN');
+      const order = await repo.findAdminOrder(id);
+      if (!order) throw notFound('Order');
+      const now = clock();
+      return {
+        ...order,
+        invoices: order.invoices.map((i) => {
+          const view = cryptoPaymentAt(i, now);
+          const extra = order.status !== 'PENDING' && view.status === 'PARTIAL';
+          const status: AdminInvoiceStatus = i.paidAt ? 'PAID' : extra ? 'EXTRA' : view.status;
+          return { ...i, status, remaining: view.remaining };
+        }),
+      };
     },
 
     async adminList(filter) {
