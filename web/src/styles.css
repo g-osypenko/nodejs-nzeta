@@ -405,6 +405,19 @@ a {
   color: var(--accent);
 }
 
+/* the step after "Buy": what the product includes, then on to payment */
+.plan-step {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .plan.soon {
   /* Not opacity: the reveal animation owns it. */
   color: var(--muted);
@@ -1025,4 +1038,9 @@ button.link.danger {
   .guides-nav a.active {
     border-color: var(--accent);
   }
+}
+
+/* three model placeholders in one row, even in a narrow plan card */
+.service-grid.models {
+  grid-template-columns: repeat(3, 1fr);
 }

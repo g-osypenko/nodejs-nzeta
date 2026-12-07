@@ -63,6 +63,15 @@ const uk = {
     lifetimeNote: 'Одна оплата без продовжень. Готуємо умови.',
     buy: 'Купити',
     buying: 'Створюємо замовлення…',
+    readyIncludes:
+      'З Ready Engine ви отримуєте 1 готову кастомну модель і можливість завантажувати власні.',
+    pickModel: 'Оберіть 1 модель, яка ввійде в покупку:',
+    modelName: (n: number): string => `Модель ${n}`,
+    modelSoon: 'скоро',
+    engineOnly:
+      'Ви купуєте лише Engine, без готових кастомних моделей: свої моделі доведеться принести самостійно.',
+    toPayment: 'Перейти до оплати',
+    back: 'Назад',
   },
   loading: 'Завантаження…',
   login: {
@@ -247,6 +256,15 @@ const en: Messages = {
     lifetimeNote: 'One payment, no renewals. Terms are being prepared.',
     buy: 'Buy',
     buying: 'Creating the order…',
+    readyIncludes:
+      'With Ready Engine you get 1 ready custom model and the ability to upload your own.',
+    pickModel: 'Select 1 model to be included:',
+    modelName: (n) => `Model ${n}`,
+    modelSoon: 'coming soon',
+    engineOnly:
+      "You are buying Engine only, without any ready custom models: you'll have to bring your own.",
+    toPayment: 'Continue to payment',
+    back: 'Back',
   },
   loading: 'Loading…',
   login: {
