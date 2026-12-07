@@ -85,6 +85,10 @@ export interface CryptoInvoiceRow {
   addressIn: string;
   ipnToken: string;
   createdAt: Date;
+  /** The quote stops being offered; `null` only on rows older than migration 005 (backfilled). */
+  expiresAt: Date | null;
+  /** This invoice's receipts paid the order. */
+  paidAt: Date | null;
 }
 
 export interface CryptoReceiptRow {

@@ -1,7 +1,12 @@
 import { z } from 'zod';
-import type { CryptoInvoiceRow, LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type { LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { isExpired } from '../../shared/license-key.js';
-import type { OrderWithLicense, UserWithLicenseCount } from './licenses.repository.js';
+import type {
+  ExtraPayment,
+  OrderWithLicense,
+  UserWithLicenseCount,
+} from './licenses.repository.js';
+import type { CryptoPayment, OrderDetails } from './licenses.service.js';
 
 export const IdParams = z.object({ id: z.uuid() });
 
@@ -23,16 +28,29 @@ export interface CryptoInvoiceDto {
   /** Exact amount to send, decimal string in the token (≈ USD for stablecoins). */
   amount: string;
   address: string;
+  /** AWAITING | PARTIAL (send `remaining` to the same address) | EXPIRED (choose the network again). */
+  status: string;
+  /** Sum of the transactions received so far, decimal string. */
+  received: string;
+  remaining: string;
+  /** Countdown from the server's clock (immune to a wrong clock on the buyer's device); `null` after money arrived. */
+  secondsLeft: number | null;
+  expiresAt: string | null;
   createdAt: string;
 }
 
-export function toCryptoInvoiceDto(i: CryptoInvoiceRow): CryptoInvoiceDto {
+export function toCryptoInvoiceDto(i: CryptoPayment): CryptoInvoiceDto {
   return {
     id: i.id,
     orderId: i.orderId,
     method: i.method,
     amount: i.amountDue,
     address: i.addressIn,
+    status: i.status,
+    received: i.received,
+    remaining: i.remaining,
+    secondsLeft: i.secondsLeft,
+    expiresAt: i.expiresAt?.toISOString() ?? null,
     createdAt: i.createdAt.toISOString(),
   };
 }
@@ -59,6 +77,47 @@ export const AdminListQuery = z.object({
 });
 
 export const AdminUsersQuery = z.object({ email: EmailPart, ...page });
+
+/** Below ~1 USDT a refund costs about as much in network fees as it returns. */
+export const AdminExtraPaymentsQuery = z.object({
+  minExtra: z
+    .string()
+    .regex(/^\d{1,9}(\.\d{1,6})?$/, 'minExtra: a non-negative decimal')
+    .default('1'),
+  ...page,
+});
+
+export interface ExtraPaymentDto {
+  invoiceId: string;
+  orderId: string;
+  orderStatus: string;
+  ownerEmail: string;
+  method: string;
+  address: string;
+  amountDue: string;
+  received: string;
+  extra: string;
+  paidOrder: boolean;
+  txids: string[];
+  lastReceivedAt: string;
+}
+
+export function toExtraPaymentDto(p: ExtraPayment): ExtraPaymentDto {
+  return {
+    invoiceId: p.invoiceId,
+    orderId: p.orderId,
+    orderStatus: p.orderStatus,
+    ownerEmail: p.ownerEmail,
+    method: p.method,
+    address: p.addressIn,
+    amountDue: p.amountDue,
+    received: p.received,
+    extra: p.extra,
+    paidOrder: p.paidOrder,
+    txids: p.txids,
+    lastReceivedAt: p.lastReceivedAt.toISOString(),
+  };
+}
 
 export const IssueLicenseBody = z.object({
   durationDays: z.number().int().min(1).max(3650),
@@ -99,6 +158,11 @@ export interface OrderDto {
   createdAt: string;
   paidAt: string | null;
   licenseKey: string | null;
+}
+
+/** GET /orders/:id: the order and, while it is PENDING, the crypto invoice to show. */
+export function toOrderDetailsDto(o: OrderDetails): OrderDto & { crypto: CryptoInvoiceDto | null } {
+  return { ...toOrderDto(o), crypto: o.crypto ? toCryptoInvoiceDto(o.crypto) : null };
 }
 
 export function toOrderDto(o: OrderRow | OrderWithLicense): OrderDto {

@@ -54,6 +54,12 @@ export interface PaymentProvider {
   readonly cryptoFeeRate: number;
   /** @throws AppError PAYMENTS_UNAVAILABLE when the provider cannot be reached */
   createDeposit(invoiceId: string, method: CryptoMethod): Promise<CryptoDeposit>;
+  /**
+   * Current estimate of the network fee for forwarding a payment to us, in US cents (rounded up):
+   * a renewed invoice gets a fresh quote for the same address.
+   * @throws AppError PAYMENTS_UNAVAILABLE
+   */
+  networkFeeCents(method: CryptoMethod): Promise<number>;
   verifyCallback(callback: RawCallback): Promise<CallbackVerdict>;
 }
 

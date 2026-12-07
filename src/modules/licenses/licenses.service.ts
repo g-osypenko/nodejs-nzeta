@@ -5,17 +5,11 @@ import {
   requireRole,
   requireUser,
 } from '../../shared/context.js';
-import type {
-  CryptoInvoiceRow,
-  LicenseRow,
-  LicenseTier,
-  OrderRow,
-  PlanRow,
-} from '../../shared/db/rows.js';
+import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
 import { generateLicenseKey } from '../../shared/license-key.js';
 import { logger } from '../../shared/logger.js';
-import { centsToDecimal } from '../../shared/money.js';
+import { centsToDecimal, fromMicros, toMicros } from '../../shared/money.js';
 import {
   isCryptoMethod,
   type CryptoMethod,
@@ -23,7 +17,10 @@ import {
   type RawCallback,
 } from './licenses.payments.js';
 import type {
+  CryptoInvoiceView,
   CryptoReceiptOutcome,
+  ExtraPayment,
+  ExtraPaymentFilter,
   LicenseFilter,
   LicensesRepository,
   LicenseWithOwner,
@@ -40,18 +37,25 @@ export interface LicensesService {
     planId: string,
     idempotencyKey: string,
   ): Promise<{ order: OrderRow; created: boolean }>;
-  getOrder(id: string): Promise<OrderWithLicense>;
+  /** The order, and on a PENDING one the crypto invoice to show. */
+  getOrder(id: string): Promise<OrderDetails>;
   handleWebhook(secret: string, event: WebhookEvent): Promise<PaymentOutcome>;
   myLicenses(): Promise<LicenseRow[]>;
   /** Crypto networks the buyer can choose from. */
   cryptoMethods(): readonly CryptoMethod[];
-  /** Deposit address and exact amount for paying one's own PENDING order on one network. */
+  /**
+   * Deposit address and exact amount for paying one's own PENDING order on one network. The same
+   * network returns the same invoice; an expired one is renewed (same address, fresh amount).
+   * @throws AppError ORDER_PARTLY_PAID when money already arrived on another network's invoice
+   */
   createCryptoInvoice(
     orderId: string,
     method: string,
-  ): Promise<{ invoice: CryptoInvoiceRow; created: boolean }>;
+  ): Promise<{ invoice: CryptoPayment; created: boolean }>;
   /** Provider callback: credits a verified payment; the result kind goes to the log. */
   handleCryptoCallback(callback: RawCallback): Promise<CryptoCallbackResult>;
+  /** Money received that must be refunded by hand (paid twice, another network, overpaid). */
+  adminExtraPayments(filter: ExtraPaymentFilter): Promise<ExtraPayment[]>;
   adminList(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
   adminUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
   adminIssue(input: {
@@ -67,6 +71,60 @@ export interface LicensesServiceDeps {
   repo: LicensesRepository;
   webhookSecret: string;
   payments: PaymentProvider;
+  /** Clock for invoice expiry; tests pass a fixed one. */
+  now?: () => Date;
+}
+
+/** A crypto quote is offered this long; an invoice that received money never expires. */
+export const CRYPTO_INVOICE_TTL_MINUTES = 30;
+const INVOICE_TTL_MS = CRYPTO_INVOICE_TTL_MINUTES * 60_000;
+
+/**
+ * AWAITING — nothing received, the quote is valid; PARTIAL — some money arrived, send the rest to
+ * the same address (never expires); EXPIRED — nothing received in time, choose the network again.
+ */
+export type CryptoInvoiceStatus = 'AWAITING' | 'PARTIAL' | 'EXPIRED';
+
+/** An invoice as the buyer sees it at this moment. */
+export interface CryptoPayment extends CryptoInvoiceView {
+  status: CryptoInvoiceStatus;
+  /** Whole seconds until the quote expires (0 once expired); `null` after money arrived. */
+  secondsLeft: number | null;
+  /** Still to send to reach the amount due, decimal string, never negative. */
+  remaining: string;
+}
+
+export interface OrderDetails extends OrderWithLicense {
+  /** The invoice to show on a PENDING order; `null` if there is none or the order is closed. */
+  crypto: CryptoPayment | null;
+}
+
+/** Rows older than migration 005 have no expires_at until the data phase fills it. */
+function expiresAtOf(invoice: CryptoInvoiceView): Date {
+  return invoice.expiresAt ?? new Date(invoice.createdAt.getTime() + INVOICE_TTL_MS);
+}
+
+export function cryptoPaymentAt(invoice: CryptoInvoiceView, now: Date): CryptoPayment {
+  const received = toMicros(invoice.received);
+  const due = toMicros(invoice.amountDue);
+  const remaining = fromMicros(due > received ? due - received : 0n);
+  if (received > 0n) return { ...invoice, status: 'PARTIAL', secondsLeft: null, remaining };
+  const secondsLeft = Math.max(
+    0,
+    Math.ceil((expiresAtOf(invoice).getTime() - now.getTime()) / 1000),
+  );
+  return { ...invoice, status: secondsLeft > 0 ? 'AWAITING' : 'EXPIRED', secondsLeft, remaining };
+}
+
+/** The invoice that received money (the order is bound to it), else the one quoted last. */
+function invoiceToShow(invoices: CryptoInvoiceView[]): CryptoInvoiceView | null {
+  const funded = invoices.find((i) => toMicros(i.received) > 0n);
+  if (funded) return funded;
+  let shown: CryptoInvoiceView | null = null;
+  for (const i of invoices) {
+    if (!shown || expiresAtOf(i) > expiresAtOf(shown)) shown = i;
+  }
+  return shown;
 }
 
 export type CryptoCallbackResult =
@@ -94,6 +152,7 @@ export function createLicensesService({
   repo,
   webhookSecret,
   payments,
+  now: clock = (): Date => new Date(),
 }: LicensesServiceDeps): LicensesService {
   const service: LicensesService = {
     async listPlans() {
@@ -132,7 +191,9 @@ export function createLicensesService({
       const order = await repo.findOrder(id);
       // Someone else's order is reported as missing: do not reveal that it exists.
       if (!order || (order.userId !== user.id && user.role !== 'ADMIN')) throw notFound('Order');
-      return order;
+      if (order.status !== 'PENDING') return { ...order, crypto: null };
+      const shown = invoiceToShow(await repo.listCryptoInvoices(order.id));
+      return { ...order, crypto: shown ? cryptoPaymentAt(shown, clock()) : null };
     },
 
     async handleWebhook(secret, event) {
@@ -175,24 +236,52 @@ export function createLicensesService({
       }
       adoptProcessId(order.processId);
 
-      const existing = await repo.findCryptoInvoice(order.id, method);
-      if (existing) return { invoice: existing, created: false };
+      const invoices = await repo.listCryptoInvoices(order.id);
+      // Receipts add up per invoice: once money arrived, the rest goes to the same address.
+      const funded = invoices.find((i) => toMicros(i.received) > 0n);
+      if (funded && funded.method !== method) {
+        throw new AppError(
+          'ORDER_PARTLY_PAID',
+          `Order is partly paid on ${funded.method}: send the rest to the same address`,
+        );
+      }
+      const now = clock();
+      const expiresAt = new Date(now.getTime() + INVOICE_TTL_MS);
+      const priceCents = grossUpCents(order.amountCents, payments.cryptoFeeRate);
+
+      const existing = invoices.find((i) => i.method === method);
+      if (existing) {
+        if (cryptoPaymentAt(existing, now).status !== 'EXPIRED') {
+          return { invoice: cryptoPaymentAt(existing, now), created: false };
+        }
+        // Same address (the provider keeps forwarding it), fresh network fee, a new 30 minutes.
+        const fee = await payments.networkFeeCents(method);
+        const renewed = await repo.renewCryptoInvoice({
+          id: existing.id,
+          amountDue: centsToDecimal(priceCents + fee),
+          expiresAt,
+        });
+        logger.info(
+          { orderId: order.id, method, amountDue: renewed.amountDue },
+          'crypto invoice renewed',
+        );
+        return { invoice: cryptoPaymentAt(renewed, now), created: false };
+      }
 
       // The id is chosen here: the provider's callback URL must carry it before the row exists.
       const id = randomUUID();
       const deposit = await payments.createDeposit(id, method);
-      const dueCents =
-        grossUpCents(order.amountCents, payments.cryptoFeeRate) + deposit.networkFeeCents;
       const invoice = await repo.createCryptoInvoice({
         id,
         orderId: order.id,
         method,
-        amountDue: centsToDecimal(dueCents),
+        amountDue: centsToDecimal(priceCents + deposit.networkFeeCents),
         addressIn: deposit.addressIn,
         ipnToken: deposit.ipnToken,
+        expiresAt,
       });
       logger.info({ orderId: order.id, method, amountDue: invoice.amountDue }, 'crypto invoice');
-      return { invoice, created: invoice.id === id };
+      return { invoice: cryptoPaymentAt(invoice, now), created: invoice.id === id };
     },
 
     async handleCryptoCallback(callback) {
@@ -250,6 +339,11 @@ export function createLicensesService({
         logger.info(log, 'crypto payment applied');
       }
       return outcome.kind;
+    },
+
+    async adminExtraPayments(filter) {
+      requireRole('ADMIN');
+      return repo.listExtraPayments(filter);
     },
 
     async adminList(filter) {

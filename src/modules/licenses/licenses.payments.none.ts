@@ -13,6 +13,9 @@ export function createDisabledPaymentProvider(): PaymentProvider {
     async createDeposit(): Promise<CryptoDeposit> {
       throw new AppError('PAYMENTS_UNAVAILABLE', 'Payments are switched off');
     },
+    async networkFeeCents(): Promise<number> {
+      throw new AppError('PAYMENTS_UNAVAILABLE', 'Payments are switched off');
+    },
     async verifyCallback(): Promise<CallbackVerdict> {
       return { kind: 'REJECTED', reason: 'payments are switched off' };
     },

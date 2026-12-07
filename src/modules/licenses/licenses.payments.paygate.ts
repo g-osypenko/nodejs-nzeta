@@ -155,7 +155,7 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
     return record;
   }
 
-  return {
+  const provider: PaymentProvider = {
     cryptoFeeRate: PAYGATE_CRYPTO_FEE,
 
     cryptoMethods(): readonly CryptoMethod[] {
@@ -175,6 +175,14 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
         logger.error({ method }, 'paygate returned no address_in');
         throw new AppError('PAYMENTS_UNAVAILABLE', 'Payment provider returned no address');
       }
+      return {
+        addressIn,
+        ipnToken: typeof created['ipn_token'] === 'string' ? created['ipn_token'] : '',
+        networkFeeCents: await provider.networkFeeCents(method),
+      };
+    },
+
+    async networkFeeCents(method): Promise<number> {
       const fees = await get(`crypto/${coinPath(method)}/fees.php`, {});
       const fiat = fees['estimated_cost_currency'];
       const usd =
@@ -182,11 +190,7 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
       if (!Number.isFinite(usd) || usd < 0) {
         throw new AppError('PAYMENTS_UNAVAILABLE', 'Payment provider returned no fee estimate');
       }
-      return {
-        addressIn,
-        ipnToken: typeof created['ipn_token'] === 'string' ? created['ipn_token'] : '',
-        networkFeeCents: Math.ceil(usd * 100),
-      };
+      return Math.ceil(usd * 100);
     },
 
     async verifyCallback({ rawQuery, signature, keyId }: RawCallback): Promise<CallbackVerdict> {
@@ -234,4 +238,5 @@ export function createPayGateProvider(deps: PayGateDeps): PaymentProvider {
       };
     },
   };
+  return provider;
 }

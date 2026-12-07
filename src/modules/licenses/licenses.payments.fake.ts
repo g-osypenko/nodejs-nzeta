@@ -41,6 +41,10 @@ export function createFakePaymentProvider(secret: string): PaymentProvider {
       };
     },
 
+    async networkFeeCents(): Promise<number> {
+      return FAKE_NETWORK_FEE_CENTS;
+    },
+
     async verifyCallback({ rawQuery, signature }): Promise<CallbackVerdict> {
       const query = rawQuery.replace(/^\?/, '');
       const expected = Buffer.from(signFakeCallback(secret, query));

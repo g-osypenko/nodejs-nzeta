@@ -1,9 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import type { MemoryStore } from '../../shared/db/memory-store.js';
-import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import type {
+  CryptoInvoiceRow,
+  LicenseRow,
+  LicenseTier,
+  OrderRow,
+  PlanRow,
+} from '../../shared/db/rows.js';
 import { fromMicros, normalizeDecimal, toMicros } from '../../shared/money.js';
 import { AppError, notFound } from '../../shared/errors.js';
-import type { LicensesRepository } from './licenses.repository.js';
+import type { CryptoInvoiceView, ExtraPayment, LicensesRepository } from './licenses.repository.js';
 
 const compare = (x: string | number, y: string | number): number => (x < y ? -1 : x > y ? 1 : 0);
 
@@ -18,6 +24,17 @@ function shopOrder(a: PlanRow, b: PlanRow): number {
 }
 
 export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepository {
+  const receiptsOf = (invoiceId: string): { txid: string; valueCoin: string; receivedAt: Date }[] =>
+    [...store.cryptoReceipts.values()]
+      .filter((r) => r.invoiceId === invoiceId)
+      .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime() || compare(a.txid, b.txid));
+  const receivedMicros = (invoiceId: string): bigint =>
+    receiptsOf(invoiceId).reduce((total, r) => total + toMicros(r.valueCoin), 0n);
+  const viewOf = (invoice: CryptoInvoiceRow): CryptoInvoiceView => ({
+    ...invoice,
+    received: fromMicros(receivedMicros(invoice.id)),
+  });
+
   const keyExists = (key: string): boolean =>
     [...store.licenses.values()].some((l) => l.key === key);
 
@@ -116,12 +133,11 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       return { kind: 'PAID', licenseKey: license.key };
     },
 
-    async findCryptoInvoice(orderId, method) {
-      return (
-        [...store.cryptoInvoices.values()].find(
-          (i) => i.orderId === orderId && i.method === method,
-        ) ?? null
-      );
+    async listCryptoInvoices(orderId) {
+      return [...store.cryptoInvoices.values()]
+        .filter((i) => i.orderId === orderId)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || compare(a.id, b.id))
+        .map(viewOf);
     },
 
     async findCryptoInvoiceById(id) {
@@ -131,15 +147,27 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
     async createCryptoInvoice(invoice) {
       // Same FK and UNIQUE (order_id, method) as migrations/004.
       if (!store.orders.has(invoice.orderId)) throw notFound('Order');
-      const existing = await repository.findCryptoInvoice(invoice.orderId, invoice.method);
-      if (existing) return existing;
-      const row = {
+      const existing = [...store.cryptoInvoices.values()].find(
+        (i) => i.orderId === invoice.orderId && i.method === invoice.method,
+      );
+      if (existing) return viewOf(existing);
+      const row: CryptoInvoiceRow = {
         ...invoice,
         amountDue: normalizeDecimal(invoice.amountDue),
         createdAt: new Date(),
+        paidAt: null,
       };
       store.cryptoInvoices.set(row.id, row);
-      return row;
+      return viewOf(row);
+    },
+
+    async renewCryptoInvoice({ id, amountDue, expiresAt }) {
+      const invoice = store.cryptoInvoices.get(id);
+      if (!invoice) throw notFound('Invoice');
+      if (receiptsOf(id).length > 0) return viewOf(invoice);
+      const renewed = { ...invoice, amountDue: normalizeDecimal(amountDue), expiresAt };
+      store.cryptoInvoices.set(id, renewed);
+      return viewOf(renewed);
     },
 
     async recordCryptoReceipt({ invoiceId, txid, valueCoin, minPaidRatio, generateKey }) {
@@ -157,9 +185,7 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       });
       if (order.status !== 'PENDING') return { kind: 'LATE', orderStatus: order.status };
 
-      const received = [...store.cryptoReceipts.values()]
-        .filter((r) => r.invoiceId === invoiceId)
-        .reduce((total, r) => total + toMicros(r.valueCoin), 0n);
+      const received = receivedMicros(invoiceId);
       // amountDue × ratio in micro-units; the ratio has at most 6 decimals, like numeric(20,6).
       const ratioMicros = BigInt(Math.round(minPaidRatio * 1_000_000));
       const needed = (toMicros(invoice.amountDue) * ratioMicros) / 1_000_000n;
@@ -185,7 +211,43 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         generateKey,
       );
       store.orders.set(order.id, { ...order, status: 'PAID', paidAt: new Date() });
+      store.cryptoInvoices.set(invoiceId, { ...invoice, paidAt: new Date() });
       return { kind: 'PAID', licenseKey: license.key };
+    },
+
+    async listExtraPayments({ minExtra, limit, offset }) {
+      const min = toMicros(minExtra);
+      const rows: ExtraPayment[] = [];
+      for (const invoice of store.cryptoInvoices.values()) {
+        const order = store.orders.get(invoice.orderId);
+        const receipts = receiptsOf(invoice.id);
+        const last = receipts.at(-1);
+        if (!order || order.status === 'PENDING' || !last) continue;
+        const received = receivedMicros(invoice.id);
+        const extra = received - (invoice.paidAt ? toMicros(invoice.amountDue) : 0n);
+        if (extra < min) continue;
+        rows.push({
+          invoiceId: invoice.id,
+          orderId: order.id,
+          orderStatus: order.status,
+          ownerEmail: store.users.get(order.userId)?.email ?? '',
+          method: invoice.method,
+          addressIn: invoice.addressIn,
+          amountDue: invoice.amountDue,
+          received: fromMicros(received),
+          extra: fromMicros(extra),
+          paidOrder: invoice.paidAt !== null,
+          txids: receipts.map((r) => r.txid),
+          lastReceivedAt: last.receivedAt,
+        });
+      }
+      return rows
+        .sort(
+          (a, b) =>
+            b.lastReceivedAt.getTime() - a.lastReceivedAt.getTime() ||
+            compare(a.invoiceId, b.invoiceId),
+        )
+        .slice(offset, offset + limit);
     },
 
     async listUserLicenses(userId) {

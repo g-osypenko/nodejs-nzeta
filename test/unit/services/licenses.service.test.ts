@@ -9,6 +9,7 @@ import { createMemoryLicensesRepository } from '../../../src/modules/licenses/li
 import {
   createLicensesService,
   grossUpCents,
+  type CryptoPayment,
   type LicensesService,
 } from '../../../src/modules/licenses/licenses.service.js';
 import { createContext, type AuthUser } from '../../../src/shared/context.js';
@@ -492,6 +493,148 @@ describe('licenses.service', () => {
       expect(await callback({ ...inv, address: 'FAKE-other' }, 'tx-a', '11.13')).toBe('IGNORED');
       expect(store.cryptoReceipts.size).toBe(0);
       expect(store.orders.get(inv.orderId)?.status).toBe('PENDING');
+    });
+
+    describe('invoice lifetime (30 minutes, clock injected)', () => {
+      const T0 = new Date('2026-12-07T12:00:00Z');
+      const at = (minutes: number, seconds = 0): Date =>
+        new Date(T0.getTime() + minutes * 60_000 + seconds * 1000);
+      let now: Date;
+      let feeCents: number;
+
+      beforeEach(() => {
+        now = T0;
+        feeCents = 1;
+        svc = createLicensesService({
+          repo: createMemoryLicensesRepository(store),
+          webhookSecret: SECRET,
+          // The fake provider with a network fee that moves, as the real estimate does.
+          payments: {
+            ...createFakePaymentProvider(SECRET),
+            networkFeeCents: async () => feeCents,
+          },
+          now: () => now,
+        });
+      });
+
+      const choose = (
+        orderId: string,
+        method = 'trc20_usdt',
+      ): ReturnType<LicensesService['createCryptoInvoice']> =>
+        runAs(alice, () => svc.createCryptoInvoice(orderId, method));
+      const shown = async (orderId: string): Promise<CryptoPayment | null> =>
+        (await runAs(alice, () => svc.getOrder(orderId))).crypto;
+
+      it('offered for 30 minutes; after that EXPIRED, and the same network renews it: same address, fresh amount', async () => {
+        const { order: o } = await order(alice);
+        const { invoice } = await choose(o.id);
+        expect(invoice).toMatchObject({
+          status: 'AWAITING',
+          secondsLeft: 1800,
+          expiresAt: at(30),
+          received: '0',
+          remaining: '11.13',
+        });
+
+        now = at(29, 59);
+        expect(await shown(o.id)).toMatchObject({
+          id: invoice.id,
+          status: 'AWAITING',
+          secondsLeft: 1,
+        });
+        expect((await choose(o.id)).invoice.amountDue).toBe('11.13'); // still valid: not renewed
+
+        now = at(30);
+        expect(await shown(o.id)).toMatchObject({ status: 'EXPIRED', secondsLeft: 0 });
+
+        feeCents = 5;
+        const renewed = await choose(o.id);
+        expect(renewed.created).toBe(false);
+        expect(renewed.invoice).toMatchObject({
+          id: invoice.id,
+          addressIn: invoice.addressIn,
+          amountDue: '11.17', // 11.12 + the new 5 cent fee
+          status: 'AWAITING',
+          secondsLeft: 1800,
+          expiresAt: at(60),
+        });
+        expect(store.cryptoInvoices.size).toBe(1);
+      });
+
+      it('money that arrives after the 30 minutes is still credited: the address belongs to this order', async () => {
+        const { order: o } = await order(alice);
+        const { invoice } = await choose(o.id);
+        now = at(45);
+        expect(await shown(o.id)).toMatchObject({ status: 'EXPIRED' });
+        const paid = await callback({ ...invoice, address: invoice.addressIn }, 'tx-late', '11.13');
+        expect(paid).toBe('PAID');
+        expect(await shown(o.id)).toBeNull(); // closed order: nothing to pay
+      });
+
+      it('short payment: PARTIAL with what is left, never expires, the network is locked, a top-up pays', async () => {
+        const { order: o } = await order(alice);
+        const { invoice } = await choose(o.id);
+        const target = { ...invoice, address: invoice.addressIn };
+        expect(await callback(target, 'tx-1', '9')).toBe('PARTIAL');
+
+        now = at(120);
+        expect(await shown(o.id)).toMatchObject({
+          id: invoice.id,
+          status: 'PARTIAL',
+          received: '9',
+          remaining: '2.13',
+          secondsLeft: null,
+        });
+        expect(await codeOf(choose(o.id, 'ton_usdt'))).toBe('ORDER_PARTLY_PAID');
+        feeCents = 50;
+        expect((await choose(o.id)).invoice.amountDue).toBe('11.13'); // no renewal once funded
+        expect(store.cryptoInvoices.size).toBe(1);
+
+        expect(await callback(target, 'tx-2', '2.13')).toBe('PAID');
+      });
+
+      it('two unfunded networks: the order shows the one quoted last', async () => {
+        const { order: o } = await order(alice);
+        await choose(o.id, 'trc20_usdt');
+        now = at(1);
+        const ton = await choose(o.id, 'ton_usdt');
+        expect((await shown(o.id))?.id).toBe(ton.invoice.id);
+      });
+
+      it('admin: extra money to refund — overpayment on the paying invoice, all of a second one', async () => {
+        const { order: o } = await order(alice);
+        const tron = (await choose(o.id, 'trc20_usdt')).invoice;
+        const ton = (await choose(o.id, 'ton_usdt')).invoice;
+        const pending = (await order(alice, 'engine-monthly', 'idem-other')).order;
+        const open = (await choose(pending.id)).invoice;
+        expect(await callback({ ...open, address: open.addressIn }, 'tx-open', '5')).toBe(
+          'PARTIAL',
+        );
+
+        expect(await callback({ ...tron, address: tron.addressIn }, 'tx-a', '15')).toBe('PAID');
+        expect(await callback({ ...ton, address: ton.addressIn }, 'tx-b', '11.13')).toBe('LATE');
+
+        const extra = await runAs(admin, () =>
+          svc.adminExtraPayments({ minExtra: '1', limit: 20, offset: 0 }),
+        );
+        expect(extra.map((e) => [e.method, e.extra, e.paidOrder, e.txids, e.ownerEmail])).toEqual(
+          expect.arrayContaining([
+            ['trc20_usdt', '3.87', true, ['tx-a'], store.users.get(alice.id)?.email],
+            ['ton_usdt', '11.13', false, ['tx-b'], store.users.get(alice.id)?.email],
+          ]),
+        );
+        expect(extra).toHaveLength(2); // the PENDING order's partial payment is not extra
+
+        const big = await runAs(admin, () =>
+          svc.adminExtraPayments({ minExtra: '5', limit: 20, offset: 0 }),
+        );
+        expect(big.map((e) => e.method)).toEqual(['ton_usdt']);
+        expect(
+          await codeOf(
+            runAs(alice, () => svc.adminExtraPayments({ minExtra: '0', limit: 20, offset: 0 })),
+          ),
+        ).toBe('FORBIDDEN');
+      });
     });
   });
 
