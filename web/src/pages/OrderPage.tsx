@@ -8,7 +8,7 @@ import {
   type PaymentMethods,
 } from '../api';
 import { useI18n } from '../i18n';
-import { CARD_LOGO_BOXES, CARD_LOGOS } from '../card-logos';
+import { CARD_LOGO_BOXES, CARD_LOGOS, NETWORK_LOGOS } from '../card-logos';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
@@ -80,15 +80,29 @@ function DevPay({
  * buyer meets: "Stix (MoonPay)" → MoonPay, note Stix.
  */
 function splitServiceName(full: string): { name: string; note: string | null } {
-  const m = /^(.+?)\s*\(([^)]+)\)\s*$/.exec(full);
-  if (!m?.[1] || !m[2]) return { name: full, note: null };
-  return /^[A-Z/ ]+$/.test(m[2]) ? { name: m[1], note: m[2] } : { name: m[2], note: m[1] };
+  const { main, bracket } = splitBracket(full);
+  if (bracket === null) return { name: main, note: null };
+  return /^[A-Z/ ]+$/.test(bracket) ? { name: main, note: bracket } : { name: bracket, note: main };
 }
 
-/** The service's logo in the text colour; a plain card for Stix, a monogram for the rest. */
-function ServiceLogo({ id, name }: { id: string; name: string }): ReactElement {
-  const path = CARD_LOGOS[id];
-  const box = CARD_LOGO_BOXES[id];
+/** "TRON (TRC-20)" → main TRON, bracket TRC-20. */
+function splitBracket(full: string): { main: string; bracket: string | null } {
+  const m = /^(.+?)\s*\(([^)]+)\)\s*$/.exec(full);
+  return m?.[1] && m[2] ? { main: m[1], bracket: m[2] } : { main: full, bracket: null };
+}
+
+/** A logo in the text colour; a plain card icon when asked, a monogram when there is no logo. */
+function ServiceLogo({
+  path,
+  box,
+  name,
+  cardIcon = false,
+}: {
+  path: string | undefined;
+  box?: string | undefined;
+  name: string;
+  cardIcon?: boolean;
+}): ReactElement {
   if (path) {
     return (
       <svg
@@ -101,7 +115,7 @@ function ServiceLogo({ id, name }: { id: string; name: string }): ReactElement {
       </svg>
     );
   }
-  if (id === 'creditcard') {
+  if (cardIcon) {
     return (
       <svg
         className="service-logo"
@@ -217,7 +231,12 @@ function CardPayment({
                     aria-label={`${o.name}, $${o.amount}`}
                     onClick={() => void start(o.provider)}
                   >
-                    <ServiceLogo id={o.provider} name={name} />
+                    <ServiceLogo
+                      path={CARD_LOGOS[o.provider]}
+                      box={CARD_LOGO_BOXES[o.provider]}
+                      name={name}
+                      cardIcon={o.provider === 'creditcard'}
+                    />
                     <span className="service-name">{name}</span>
                     <span className="service-meta">
                       {note && <>{note} · </>}${o.amount}
@@ -311,19 +330,28 @@ function CryptoPayment({
         <p className="muted">{t.order.pendingNote}</p>
       )}
       <p>{t.order.payWith}</p>
-      <div className="period-toggle" role="group" aria-label={t.order.payWith}>
-        {methods.map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            aria-pressed={!expired && invoice?.method === m.id}
-            className={!expired && invoice?.method === m.id ? 'active' : ''}
-            disabled={busy !== null}
-            onClick={() => void choose(m.id)}
-          >
-            {t.order.networkNames[m.id] ?? m.network}
-          </button>
-        ))}
+      <div className="service-grid networks" role="group" aria-label={t.order.payWith}>
+        {methods.map((m) => {
+          const { main, bracket } = splitBracket(t.order.networkNames[m.id] ?? m.network);
+          const selected = !expired && invoice?.method === m.id;
+          return (
+            <button
+              key={m.id}
+              type="button"
+              aria-pressed={selected}
+              className={`service-tile${selected ? ' selected' : ''}${busy === m.id ? ' busy' : ''}`}
+              disabled={busy !== null}
+              onClick={() => void choose(m.id)}
+            >
+              <ServiceLogo path={NETWORK_LOGOS[m.id]} name={main} />
+              <span className="service-name">{main}</span>
+              <span className="service-meta">
+                {bracket && <>{bracket} · </>}
+                {m.token}
+              </span>
+            </button>
+          );
+        })}
       </div>
       {failure !== null && <p className="error">{describeError(failure, t.errors)}</p>}
       {invoice && !expired && (

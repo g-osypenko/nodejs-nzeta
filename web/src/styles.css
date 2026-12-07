@@ -460,6 +460,13 @@ p.small {
   outline: none;
 }
 
+/* the network the shown address belongs to */
+.service-tile.selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .service-tile:disabled {
   cursor: progress;
   opacity: 0.5;
