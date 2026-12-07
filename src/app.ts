@@ -1,7 +1,6 @@
 import { AsyncResource } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import cookie from '@fastify/cookie';
-import cors from '@fastify/cors';
 import fastify, {
   LogController,
   type FastifyError,
@@ -23,6 +22,8 @@ import { createContext, runWithContext, type RequestContext } from './shared/con
 import { isDbUnavailable } from './shared/db/errors.js';
 import { AppError } from './shared/errors.js';
 import { logger } from './shared/logger.js';
+import { createRateLimiter, type RateLimit } from './shared/rate-limit.js';
+import { securityHeaders } from './shared/security-headers.js';
 import { createRuntimeMetrics } from './shared/runtime-metrics.js';
 import { isSpaNavigation, registerWeb, sendSpaShell } from './web.js';
 
@@ -77,6 +78,13 @@ function mapError(raw: unknown): Mapped {
   return { status: 500, code: 'INTERNAL', message: 'Internal server error' };
 }
 
+declare module 'fastify' {
+  interface FastifyContextConfig {
+    /** Per-route request limit, applied by one preHandler hook (shared/rate-limit.ts). */
+    rateLimit?: RateLimit;
+  }
+}
+
 /** Fastify instance typed with our pino logger. */
 export type App = FastifyInstance<
   RawServerDefault,
@@ -91,6 +99,9 @@ export function buildApp(container: Container): App {
     // Built-in request logs are replaced by the context-aware log line in onResponse.
     logController: new LogController({ disableRequestLogging: true }),
     genReqId: () => randomUUID(),
+    // Behind Caddy / cloudflared on the same host: TRUST_PROXY=loopback, so request.ip is the
+    // client from X-Forwarded-For. Off by default: a directly exposed server must not trust it.
+    trustProxy: container.config.trustProxy ?? false,
   });
 
   // --- request context (AsyncLocalStorage) ---------------------------------
@@ -131,8 +142,10 @@ export function buildApp(container: Container): App {
     }),
   );
 
+  const headers = securityHeaders(container.config.appBaseUrl);
   app.addHook('onSend', async (request, reply) => {
     const ctx = contextOf(request);
+    reply.headers(headers);
     reply.header('x-request-id', ctx.requestId).header('x-process-id', ctx.processId);
     if (container.config.debugHeaders) reply.header('x-db-queries', String(ctx.dbQueries));
   });
@@ -151,6 +164,15 @@ export function buildApp(container: Container): App {
         'request completed',
       ),
     );
+  });
+
+  // --- request limits declared by routes (config.rateLimit) ----------------
+  const limiter = createRateLimiter();
+  app.addHook('preHandler', async (request) => {
+    const limit = request.routeOptions.config.rateLimit;
+    if (!limit) return;
+    const userId = limit.by === 'user' ? contextOf(request).user?.id : undefined;
+    limiter.hit(`${request.method} ${request.routeOptions.url ?? ''}`, userId ?? request.ip, limit);
   });
 
   // --- the single global error handler -------------------------------------
@@ -191,8 +213,6 @@ export function buildApp(container: Container): App {
   });
 
   // --- routes ---------------------------------------------------------------
-  void app.register(cors, { origin: true });
-
   app.get('/version', async () => ({ status: 'OK', commit: container.config.gitCommit }));
   app.get('/health', async () => ({ status: 'OK', db: await container.checkHealth() }));
   if (container.config.debugRuntime) {

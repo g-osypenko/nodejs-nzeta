@@ -6,6 +6,7 @@ import type {
 } from 'fastify';
 import type { AuthService, IssuedSession } from '@lch/auth-core';
 import { setCurrentUser } from '../../shared/context.js';
+import type { RateLimit } from '../../shared/rate-limit.js';
 import { AppError } from '../../shared/errors.js';
 import {
   CodeRequestBody,
@@ -14,6 +15,12 @@ import {
   toUserDto,
   type UserDto,
 } from './auth.schemas.js';
+
+const TEN_MINUTES = 10 * 60_000;
+/** Sign-in codes requested from one address. */
+const CODE_REQUESTS: RateLimit = { max: 10, windowMs: TEN_MINUTES, by: 'ip' };
+/** Code or link checks from one address. */
+const CODE_ATTEMPTS: RateLimit = { max: 30, windowMs: TEN_MINUTES, by: 'ip' };
 
 /** httpOnly session cookie (ADR 0011): the browser keeps it, page scripts cannot read it. */
 export const SESSION_COOKIE = 'lch_session';
@@ -97,21 +104,31 @@ export function authRoutes(auth: AuthService, cookie: CookieSettings): FastifyPl
 
   return async (app) => {
     // Passwordless sign-in (ADR 0011): the first sign-in of an email creates the account.
-    app.post('/auth/code', async (request, reply) => {
+    // auth-core limits codes per email; this limits one address mailing many emails (our sender
+    // reputation) and guessing codes from one address.
+    app.post('/auth/code', { config: { rateLimit: CODE_REQUESTS } }, async (request, reply) => {
       const { email } = CodeRequestBody.parse(request.body);
       const { expiresAt } = await auth.requestCode(email);
       return reply.code(202).send({ expiresAt: expiresAt.toISOString() });
     });
 
-    app.post('/auth/code/verify', async (request, reply) => {
-      const { email, code } = CodeVerifyBody.parse(request.body);
-      return startSession(reply, await auth.verifyCode(email, code));
-    });
+    app.post(
+      '/auth/code/verify',
+      { config: { rateLimit: CODE_ATTEMPTS } },
+      async (request, reply) => {
+        const { email, code } = CodeVerifyBody.parse(request.body);
+        return startSession(reply, await auth.verifyCode(email, code));
+      },
+    );
 
-    app.post('/auth/link/verify', async (request, reply) => {
-      const { token } = LinkVerifyBody.parse(request.body);
-      return startSession(reply, await auth.verifyLink(token));
-    });
+    app.post(
+      '/auth/link/verify',
+      { config: { rateLimit: CODE_ATTEMPTS } },
+      async (request, reply) => {
+        const { token } = LinkVerifyBody.parse(request.body);
+        return startSession(reply, await auth.verifyLink(token));
+      },
+    );
 
     app.post('/auth/logout', async (request, reply) => {
       await auth.logout(request.cookies[SESSION_COOKIE] ?? '');
