@@ -29,8 +29,8 @@
 ### 1. Домен у Brevo
 
 1. Brevo → **Senders, Domains & Dedicated IPs** → **Domains** → **Add a domain** → `neuzeta.com`.
-2. Brevo покаже DNS-записи: код підтвердження (`TXT brevo-code:…`), DKIM (два `CNAME` на кшталт `brevo1._domainkey`, `brevo2._domainkey`) і DMARC. Якщо Brevo запропонує налаштувати їх у Cloudflare автоматично, погоджуйся. Інакше вноси вручну: Cloudflare → `neuzeta.com` → **DNS** → **Records** → **Add record**.
-3. **Для `CNAME` DKIM вимкни проксі Cloudflare** (сіра хмарка, «DNS only»). Із помаранчевою хмаркою DKIM не перевіриться.
+2. Brevo покаже DNS-записи: код підтвердження (`TXT brevo-code:…`), DKIM (ім'я закінчується на `._domainkey`) і DMARC (`_dmarc`). Те саме віддає API: `GET /v3/senders/domains/neuzeta.com` → `dns_records`. Якщо Brevo запропонує налаштувати їх у Cloudflare автоматично, погоджуйся. Інакше вноси вручну: Cloudflare → `neuzeta.com` → **DNS** → **Records** → **Add record**.
+3. **Якщо DKIM — це `CNAME`, вимкни для нього проксі Cloudflare** (сіра хмарка, «DNS only»). Із помаранчевою хмаркою DKIM не перевіриться.
 4. Якщо Brevo не показав DMARC, додай сам: `TXT`, ім'я `_dmarc`, значення `v=DMARC1; p=none; rua=mailto:<твоя пошта>`. Без DMARC Gmail і Yahoo кладуть масові листи в спам або відхиляють їх.
 5. Brevo → **Authenticate** (перевірка). DNS Cloudflare оновлюється за хвилини.
 
