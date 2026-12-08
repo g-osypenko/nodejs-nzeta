@@ -218,6 +218,7 @@ const uk = {
       `Від провайдера надійшло ${received} з $${amount}: цього замало, щоб видати ключ.`,
     orCrypto: 'або криптою',
     payHelp: 'Не виходить оплатити? Допоможемо',
+    noCrypto: 'Немає крипти? Покрокова інструкція: як купити USDT і оплатити',
     payHelpLink: 'в Discord',
     pendingNote:
       'Оберіть мережу й монету (USDT або USDC): покажемо адресу й точну суму. Ключ з’явиться тут сам.',
@@ -514,6 +515,7 @@ const en: Messages = {
       `The provider sent ${received} of $${amount}: not enough to issue the key.`,
     orCrypto: 'or pay with crypto',
     payHelp: 'Trouble paying? We will help',
+    noCrypto: 'No crypto? Step by step: how to buy USDT and pay',
     payHelpLink: 'on Discord',
     pendingNote:
       'Choose a network and a coin (USDT or USDC): we will show the address and the exact amount. Your key will appear here.',

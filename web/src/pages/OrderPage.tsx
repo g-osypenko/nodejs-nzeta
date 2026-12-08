@@ -11,6 +11,8 @@ import { useI18n } from '../i18n';
 import { CARD_LOGO_BOXES, CARD_LOGOS, NETWORK_LOGOS } from '../card-logos';
 import { CopyButton } from '../CopyButton';
 import { DiscordIcon } from '../DiscordIcon';
+import { GuideBlock } from '../GuideBlock';
+import { CRYPTO_GUIDE_SLUG, GUIDES } from '../guides';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
@@ -328,6 +330,7 @@ function CryptoPayment({
       ) : (
         <p className="muted">{t.order.pendingNote}</p>
       )}
+      <CryptoGuide />
       <p>{t.order.payWith}</p>
       <div className="service-grid networks" role="group" aria-label={t.order.payWith}>
         {methods.map((m) => {
@@ -427,6 +430,23 @@ function Payment({
         />
       )}
     </>
+  );
+}
+
+/** "No crypto?": the step-by-step guide, folded, right where the buyer pays (also on /guides). */
+function CryptoGuide(): ReactElement | null {
+  const { lang, t } = useI18n();
+  const guide = GUIDES.find((g) => g.slug === CRYPTO_GUIDE_SLUG);
+  if (!guide) return null;
+  return (
+    <details className="crypto-guide">
+      <summary>{t.order.noCrypto}</summary>
+      <div className="guide">
+        {guide.blocks[lang].map((b, i) => (
+          <GuideBlock key={i} block={b} soon={t.guides.videoSoon} />
+        ))}
+      </div>
+    </details>
   );
 }
 
