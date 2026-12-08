@@ -53,13 +53,15 @@ Brevo блокує API-запити з незнайомих IP: додай IP м
 
 ### 3. Вхідна пошта: Cloudflare Email Routing
 
-Щоб покупці могли відповісти, а адреса `support@neuzeta.com` працювала без поштового сервера:
+Головна підтримка — Discord (посилання в кожному листі). Пошта — запасний шлях: відповідь на наш лист (`MAIL_REPLY_TO=support@neuzeta.com`) або лист на `support@neuzeta.com` пересилається на особистий Gmail власника. Поштового сервера немає.
 
-Ще не зроблено: чекає адреси, куди пересилати.
+Зроблено 2026-12-08 через API:
 
-1. Cloudflare → `neuzeta.com` → **Email** → **Email Routing** → увімкнути (або API `POST /zones/{zone}/email/routing/dns`). Cloudflare сам додасть записи `MX` і `SPF`.
-2. **Routing rules** → `support@neuzeta.com` → переслати на свою особисту пошту (її треба підтвердити листом).
-3. **У домену може бути лише один `SPF`-запис** (`TXT` на `neuzeta.com`, що починається з `v=spf1`). Зараз його ставить лише Email Routing; якщо колись знадобиться ще один сервіс, його `include` дописується в той самий рядок.
+1. Адреса пересилання: `POST /accounts/{account}/email/routing/addresses` (пошта акаунта Cloudflare підтверджується одразу, інша — листом із посиланням).
+2. Увімкнення: `POST /zones/{zone}/email/routing/dns`. Cloudflare сам додав три `MX` (`route1..3.mx.cloudflare.net`), `SPF` `v=spf1 include:_spf.mx.cloudflare.net ~all` і свій DKIM `cf2024-1._domainkey`.
+3. Правило: `POST /zones/{zone}/email/routing/rules` — `to = support@neuzeta.com` → forward. Інші адреси домену (зокрема `no-reply@`) нікуди не ведуть.
+
+**У домену може бути лише один `SPF`-запис** (`TXT` на `neuzeta.com`, що починається з `v=spf1`). Brevo його не потребує: SPF перевіряється на його власному домені повернень, а DMARC проходить за DKIM `neuzeta.com`. Новий сервіс, якому потрібен SPF, дописує свій `include` у той самий рядок.
 
 ### 4. `.env`
 
@@ -81,3 +83,6 @@ APP_BASE_URL=https://neuzeta.com
 1. `npm run local -- --mail`, вхід на своїй пошті: лист має прийти, а в лозі з'явитися `mail accepted by Brevo`.
 2. У Gmail: **Show original** → `SPF: PASS`, `DKIM: PASS` (домен `neuzeta.com`), `DMARC: PASS`.
 3. Brevo → **Transactional** → **Logs**: лист має статус delivered.
+4. Лист на `support@neuzeta.com` приходить у Gmail власника.
+
+Перевірено 2026-12-08: лист з кодом прийшов за секунду, SPF / DKIM (`neuzeta.com`, селектор `brevo1`) / DMARC — PASS, вхід за кодом пройшов.
