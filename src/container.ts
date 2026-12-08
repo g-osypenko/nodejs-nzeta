@@ -1,6 +1,7 @@
 import type { AppConfig } from './shared/config.js';
 import { assertDbReachable, createDb } from './shared/db/client.js';
 import { createMemoryStore } from './shared/db/memory-store.js';
+import { createBrevoTransport } from './shared/mail.js';
 import type { AuthRepository, LoginCodeRepository } from './modules/auth/auth.repository.js';
 import {
   createMemoryAuthRepository,
@@ -15,11 +16,13 @@ import { createAppAuth } from './modules/auth/auth.adapters.js';
 import {
   createConsoleMailer,
   createMemoryMailer,
+  createTransportMailer,
   type SentMail,
 } from './modules/auth/auth.mailer.js';
 import {
   createConsolePurchaseMailer,
   createMemoryPurchaseMailer,
+  createTransportPurchaseMailer,
   type PurchaseLetter,
   type PurchaseMailer,
 } from './modules/licenses/licenses.mailer.js';
@@ -131,7 +134,7 @@ export async function createContainer(config: AppConfig): Promise<Container> {
       : createMemoryDataLayer();
   const { repos } = data;
 
-  // Sign-in letters (ADR 0011): no real sending until the product has a domain.
+  // Letters (ADR 0011): Brevo in production, the log in development, an outbox in tests.
   const appBaseUrl = config.appBaseUrl ?? `http://${config.host}:${config.port}`;
   const purchaseLinks = { appBaseUrl, supportUrl: config.supportUrl };
   let mailer: Mailer;
@@ -145,6 +148,10 @@ export async function createContainer(config: AppConfig): Promise<Container> {
     const purchases = createMemoryPurchaseMailer(purchaseLinks);
     purchaseMailer = purchases.mailer;
     purchaseOutbox = purchases.outbox;
+  } else if (config.brevo) {
+    const transport = createBrevoTransport(config.brevo);
+    mailer = createTransportMailer(transport, appBaseUrl);
+    purchaseMailer = createTransportPurchaseMailer(transport, purchaseLinks);
   } else {
     mailer = createConsoleMailer(appBaseUrl);
     purchaseMailer = createConsolePurchaseMailer(purchaseLinks);

@@ -5,6 +5,8 @@
  *   3. the site with hot reload (Vite) on :5173, which proxies /api to the API.
  * Logs are printed readably, and every sign-in email (MAILER=console) is shown as a box with the
  * code and the link. Ctrl+C stops everything (the database keeps running: `npm run db:down`).
+ * `npm run local -- --mail` sends real letters through Brevo (MAILER=brevo, settings from .env,
+ * docs/product/mail.md) with random codes instead of the fixed test code.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
@@ -12,6 +14,7 @@ import { join } from 'node:path';
 const ROOT = process.cwd();
 const SITE = 'http://localhost:5173';
 const API = 'http://127.0.0.1:3000';
+const REAL_MAIL = process.argv.includes('--mail');
 
 const color = {
   dim: (s: string): string => `\x1b[2m${s}\x1b[0m`,
@@ -111,9 +114,14 @@ function main(): void {
       env: {
         ...process.env,
         DATA_SOURCE: 'postgres',
-        MAILER: 'console',
-        // Test code for every sign-in on localhost: 1111-1111.
-        DEV_LOGIN_CODE: process.env['DEV_LOGIN_CODE'] ?? '11111111',
+        // --mail: real letters (Brevo) with random codes; otherwise the letter is a box in the log
+        // and every sign-in on localhost takes the test code 1111-1111.
+        ...(REAL_MAIL
+          ? { MAILER: 'brevo' }
+          : {
+              MAILER: 'console',
+              DEV_LOGIN_CODE: process.env['DEV_LOGIN_CODE'] ?? '11111111',
+            }),
         COOKIE_SECURE: 'false',
         APP_BASE_URL: SITE,
         DEBUG_HEADERS: 'true',
@@ -131,7 +139,12 @@ function main(): void {
   });
   pipe(web, color.green('[web]'), (s) => s);
 
-  say(`сайт:   ${color.bold(SITE)}   (вхід — код із листа, лист з'явиться тут, у терміналі)`);
+  say(
+    `сайт:   ${color.bold(SITE)}   ` +
+      (REAL_MAIL
+        ? '(вхід — код із листа, лист надсилає Brevo на справжню пошту)'
+        : "(вхід — код із листа, лист з'явиться тут, у терміналі)"),
+  );
   say(`API:    ${API}   ·   БД: postgres://lch:lch_dev_password@127.0.0.1:55432/lch_lab2`);
   say(
     color.dim(
