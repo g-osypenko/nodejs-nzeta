@@ -50,7 +50,7 @@ const EnvSchema = z
     // Real sending (docs/product/mail.md): the API key and a sender on the domain verified in Brevo.
     BREVO_API_KEY: z.string().min(1).optional(),
     MAIL_FROM: z.email().optional(),
-    MAIL_FROM_NAME: z.string().min(1).max(70).default('nzeta'),
+    MAIL_FROM_NAME: z.string().min(1).max(70).default('neuzeta'),
     MAIL_REPLY_TO: z.email().optional(),
     // Proxies whose X-Forwarded-For is trusted (proxy-addr syntax): "loopback" behind Caddy or
     // cloudflared on the same host. Unset = the socket address is the client (direct exposure).

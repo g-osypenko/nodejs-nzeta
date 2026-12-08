@@ -24,7 +24,7 @@ const payload = (s: Sent | undefined): Record<string, unknown> =>
   JSON.parse(String(s?.init.body)) as Record<string, unknown>;
 
 const LETTER = { to: 'buyer@test.local', subject: 'Hi', text: 'Body' };
-const FROM = { email: 'no-reply@neuzeta.com', name: 'nzeta' };
+const FROM = { email: 'no-reply@neuzeta.com', name: 'neuzeta' };
 
 describe('Brevo transport', () => {
   it('POSTs a plain-text letter with the api-key header', async () => {
@@ -150,7 +150,7 @@ describe('config: MAILER=brevo', () => {
   it('builds the sender with the default name; replyTo is optional', () => {
     expect(loadConfig(full).brevo).toEqual({
       apiKey: 'xkeysib-1',
-      from: { email: 'no-reply@neuzeta.com', name: 'nzeta' },
+      from: { email: 'no-reply@neuzeta.com', name: 'neuzeta' },
     });
     expect(loadConfig({ ...full, MAIL_REPLY_TO: 'support@neuzeta.com' }).brevo?.replyTo).toBe(
       'support@neuzeta.com',
