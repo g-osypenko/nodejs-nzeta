@@ -1,36 +1,8 @@
 import type { ReactElement } from 'react';
 import { NavLink, useParams } from 'react-router';
-import icon from '../assets/nzeta-icon.svg';
-import { GUIDES, type GuideBlock } from '../guides';
+import { GuideBlock } from '../GuideBlock';
+import { GUIDES } from '../guides';
 import { useI18n } from '../i18n';
-
-function Block({ block, soon }: { block: GuideBlock; soon: string }): ReactElement {
-  if (block.kind === 'text') return <p>{block.text}</p>;
-  if (block.src === null) {
-    return (
-      <figure className="guide-video placeholder">
-        <img src={icon} alt="" className="zeta-breath" width="96" height="96" />
-        <figcaption className="muted">{soon}</figcaption>
-      </figure>
-    );
-  }
-  const isFile = block.src.startsWith('/');
-  return (
-    <figure className="guide-video">
-      {isFile ? (
-        <video src={block.src} controls playsInline preload="metadata" />
-      ) : (
-        <iframe
-          src={block.src}
-          title={block.caption ?? 'video'}
-          allow="fullscreen; picture-in-picture"
-          loading="lazy"
-        />
-      )}
-      {block.caption && <figcaption className="muted">{block.caption}</figcaption>}
-    </figure>
-  );
-}
 
 /**
  * /guides and /guides/:slug — the list on the left, the selected guide (video + text) in the
@@ -65,7 +37,7 @@ export function GuidesPage(): ReactElement {
           <>
             <h1>{guide.title[lang]}</h1>
             {guide.blocks[lang].map((b, i) => (
-              <Block key={i} block={b} soon={t.guides.videoSoon} />
+              <GuideBlock key={i} block={b} soon={t.guides.videoSoon} />
             ))}
           </>
         ) : (
