@@ -48,7 +48,7 @@
 
 ## Свідомі компроміси каркаса
 
-- ~~Bearer-токен у `localStorage`~~ — з [ADR 0011](../adr/0011-passwordless-email-code-and-cookie-session.md) сесія в httpOnly-cookie, вхід за кодом з пошти. Листи поки пишуться в лог (`MAILER=console`): справжня відправка (Brevo) — коли буде домен.
+- ~~Bearer-токен у `localStorage`~~ — з [ADR 0011](../adr/0011-passwordless-email-code-and-cookie-session.md) сесія в httpOnly-cookie, вхід за кодом з пошти. Листи надсилає Brevo (`MAILER=brevo`, [mail.md](mail.md)); локально пишуться в лог (`MAILER=console`).
 - Немає тестів компонентів і e2e браузером.
 - Замовлення лишається `PENDING`: справжнього платіжного провайдера немає (spec §7).
 
