@@ -77,7 +77,7 @@ export interface LoginCodeStore {
   consumeByToken(tokenHash: string, now: Date): Promise<string | null>;
 }
 
-/** Delivery of the sign-in email (console in development, Brevo later) — owned by the host. */
+/** Delivery of the sign-in email (Brevo in production, console in development) — owned by the host. */
 export interface Mailer {
   sendLoginCode(message: {
     email: string;

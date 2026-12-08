@@ -1,11 +1,12 @@
 import { logger } from '../../shared/logger.js';
+import type { MailTransport } from '../../shared/mail.js';
 import { centsToDecimal } from '../../shared/money.js';
 import { CARD_METHOD } from './licenses.payments.js';
 import type { PurchaseReceipt } from './licenses.repository.js';
 
 /**
- * The letter after a paid order: the key and the email it was bought for. Real sending (Brevo)
- * needs a domain; until then the letter goes to the log (console) or an in-process outbox (tests).
+ * The letter after a paid order: the key and the email it was bought for. Sent by Brevo
+ * (MAILER=brevo), written to the log in development, kept in an in-process outbox in tests.
  */
 export interface PurchaseMailer {
   sendPurchase(receipt: PurchaseReceipt): Promise<void>;
@@ -87,6 +88,19 @@ export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): 
     '',
   ].join('\n');
   return { to: r.email, subject: 'nzeta: your license key / ваш ключ ліцензії', text, receipt };
+}
+
+/** Production: the letter goes out through the mail transport (Brevo). */
+export function createTransportPurchaseMailer(
+  transport: MailTransport,
+  links: PurchaseLinks,
+): PurchaseMailer {
+  return {
+    async sendPurchase(receipt): Promise<void> {
+      const { to, subject, text } = purchaseLetter(receipt, links);
+      await transport.send({ to, subject, text });
+    },
+  };
 }
 
 /** Development: the letter is a log line. */

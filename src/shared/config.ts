@@ -46,7 +46,12 @@ const EnvSchema = z
       .transform((u) => u.replace(/\/+$/, ''))
       .optional(),
     COOKIE_SECURE: z.stringbool().default(true),
-    MAILER: z.enum(['console', 'memory']).default('console'),
+    MAILER: z.enum(['console', 'memory', 'brevo']).default('console'),
+    // Real sending (docs/product/mail.md): the API key and a sender on the domain verified in Brevo.
+    BREVO_API_KEY: z.string().min(1).optional(),
+    MAIL_FROM: z.email().optional(),
+    MAIL_FROM_NAME: z.string().min(1).max(70).default('nzeta'),
+    MAIL_REPLY_TO: z.email().optional(),
     // Proxies whose X-Forwarded-For is trusted (proxy-addr syntax): "loopback" behind Caddy or
     // cloudflared on the same host. Unset = the socket address is the client (direct exposure).
     TRUST_PROXY: z.string().min(1).optional(),
@@ -128,6 +133,18 @@ const EnvSchema = z
       path: ['PAYGATE_CHECKOUT_DOMAIN'],
     },
   )
+  .refine(
+    (env) =>
+      env.MAILER !== 'brevo' ||
+      (env.BREVO_API_KEY !== undefined &&
+        env.MAIL_FROM !== undefined &&
+        env.APP_BASE_URL !== undefined),
+    {
+      // Without APP_BASE_URL the link in a letter would point at the server's own host:port.
+      message: 'MAILER=brevo needs BREVO_API_KEY, MAIL_FROM and APP_BASE_URL',
+      path: ['MAILER'],
+    },
+  )
   // A fixed sign-in code is a skeleton key: it must never reach a production process.
   .refine((env) => env.DEV_LOGIN_CODE === undefined || env.NODE_ENV !== 'production', {
     message: 'DEV_LOGIN_CODE is not allowed when NODE_ENV=production',
@@ -160,7 +177,13 @@ export interface AppConfig {
   /** `Secure` flag of the session cookie; false only for plain-http local development. */
   cookieSecure: boolean;
   /** console = letter in the log (development); memory = in-process outbox (tests, smoke). */
-  mailer: 'console' | 'memory';
+  mailer: 'console' | 'memory' | 'brevo';
+  /** Set only when MAILER=brevo. */
+  brevo: {
+    apiKey: string;
+    from: { email: string; name: string };
+    replyTo?: string;
+  } | null;
   supportUrl: string;
   /** Fastify trustProxy: `null` = trust no proxy. */
   trustProxy: string | null;
@@ -208,6 +231,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     appBaseUrl: e.APP_BASE_URL ?? null,
     cookieSecure: e.COOKIE_SECURE,
     mailer: e.MAILER,
+    brevo:
+      e.MAILER === 'brevo' && e.BREVO_API_KEY !== undefined && e.MAIL_FROM !== undefined
+        ? {
+            apiKey: e.BREVO_API_KEY,
+            from: { email: e.MAIL_FROM, name: e.MAIL_FROM_NAME },
+            ...(e.MAIL_REPLY_TO === undefined ? {} : { replyTo: e.MAIL_REPLY_TO }),
+          }
+        : null,
     supportUrl: e.SUPPORT_URL,
     trustProxy: e.TRUST_PROXY ?? null,
     loginCodeTtlMinutes: e.LOGIN_CODE_TTL_MINUTES,
