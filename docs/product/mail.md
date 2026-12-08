@@ -24,35 +24,44 @@
 
 ## Налаштування (один раз)
 
-Кроки в інтерфейсах Brevo і Cloudflare описані станом на грудень 2026: назви пунктів меню можуть відрізнятися.
+Зроблено 2026-12-08 через API Brevo і Cloudflare: так швидше й надійніше, ніж шукати кнопки. Потрібні два ключі, обидва лише в `.env`:
+
+- `BREVO_API_KEY` — Brevo → **SMTP & API** → **API Keys** → **Generate a new API key** (https://app.brevo.com/settings/keys/api). Ним же сайт надсилає листи.
+- `CLOUDFLARE_API_TOKEN` — https://dash.cloudflare.com/profile/api-tokens: політика **Zone** на `neuzeta.com` з **DNS Write**, **Zone Read**, **Email Routing Rules Edit**; політика **Account** з **Email Routing Addresses Edit**. Потрібен лише для налаштування, сайт його не читає.
+
+Brevo блокує API-запити з незнайомих IP: додай IP машини на https://app.brevo.com/security/authorised_ips (у відповіді API буде `unauthorized` і `unrecognised IP address …`). Домашній IP може змінитися; IP VPS — додати при переїзді.
 
 ### 1. Домен у Brevo
 
-1. Brevo → **Senders, Domains & Dedicated IPs** → **Domains** → **Add a domain** → `neuzeta.com`.
-2. Brevo покаже DNS-записи: код підтвердження (`TXT brevo-code:…`), DKIM (ім'я закінчується на `._domainkey`) і DMARC (`_dmarc`). Те саме віддає API: `GET /v3/senders/domains/neuzeta.com` → `dns_records`. Якщо Brevo запропонує налаштувати їх у Cloudflare автоматично, погоджуйся. Інакше вноси вручну: Cloudflare → `neuzeta.com` → **DNS** → **Records** → **Add record**.
-3. **Якщо DKIM — це `CNAME`, вимкни для нього проксі Cloudflare** (сіра хмарка, «DNS only»). Із помаранчевою хмаркою DKIM не перевіриться.
-4. Якщо Brevo не показав DMARC, додай сам: `TXT`, ім'я `_dmarc`, значення `v=DMARC1; p=none; rua=mailto:<твоя пошта>`. Без DMARC Gmail і Yahoo кладуть масові листи в спам або відхиляють їх.
-5. Brevo → **Authenticate** (перевірка). DNS Cloudflare оновлюється за хвилини.
+1. `POST /v3/senders/domains {"name":"neuzeta.com"}` → у відповіді `dns_records`. Brevo попросив чотири записи (SPF не просить):
+
+   | Тип     | Ім'я                | Значення                                           |
+   | :------ | :------------------ | :------------------------------------------------- |
+   | `CNAME` | `brevo1._domainkey` | `b1.neuzeta-com.dkim.brevo.com` (DKIM)             |
+   | `CNAME` | `brevo2._domainkey` | `b2.neuzeta-com.dkim.brevo.com` (DKIM)             |
+   | `TXT`   | `@`                 | `brevo-code:…` (підтвердження домену)              |
+   | `TXT`   | `_dmarc`            | `v=DMARC1; p=none; rua=mailto:rua@dmarc.brevo.com` |
+
+2. Записи внесено в Cloudflare (`POST /zones/{zone}/dns_records`). **`CNAME` DKIM — без проксі** (`proxied: false`, сіра хмарка): із проксі DKIM не перевіриться.
+3. `PUT /v3/senders/domains/neuzeta.com/authenticate` → «Domain has been authenticated successfully», усі чотири записи `status: true`.
+
+Без DMARC Gmail і Yahoo кладуть такі листи в спам або відхиляють; звіти DMARC (`rua`) приходять у Brevo.
 
 ### 2. Відправник
 
-Brevo → **Senders** → **Add a sender**: ім'я `nzeta`, адреса `no-reply@neuzeta.com`. На автентифікованому домені поштову скриньку для адреси заводити не треба.
+`POST /v3/senders {"name":"nzeta","email":"no-reply@neuzeta.com"}` → активний одразу: домен автентифікований, поштова скринька для цієї адреси не потрібна.
 
-### 3. Ключ API
-
-Brevo → **SMTP & API** → **API Keys** → **Generate a new API key**. Ключ показується один раз: одразу у `.env`, нікуди більше.
-
-Brevo може блокувати API-запити з незнайомих IP (**Security** → **Authorized IPs**). Якщо перший лист не пішов і в лозі `mail rejected by Brevo` з `unauthorized`, додай туди IP машини: домашній зараз, IP VPS — коли переїдемо.
-
-### 4. Вхідна пошта: Cloudflare Email Routing
+### 3. Вхідна пошта: Cloudflare Email Routing
 
 Щоб покупці могли відповісти, а адреса `support@neuzeta.com` працювала без поштового сервера:
 
-1. Cloudflare → `neuzeta.com` → **Email** → **Email Routing** → увімкнути. Cloudflare сам додасть записи `MX` і `SPF`.
-2. **Routing rules** → `support@neuzeta.com` → переслати на свою особисту пошту (її треба підтвердити листом).
-3. **У домену може бути лише один `SPF`-запис** (`TXT` на `neuzeta.com`, що починається з `v=spf1`). Якщо Brevo теж попросив SPF, об'єднай в один рядок, наприклад `v=spf1 include:_spf.mx.cloudflare.net include:spf.brevo.com ~all`, із тими `include`, які показують обидва сервіси.
+Ще не зроблено: чекає адреси, куди пересилати.
 
-### 5. `.env`
+1. Cloudflare → `neuzeta.com` → **Email** → **Email Routing** → увімкнути (або API `POST /zones/{zone}/email/routing/dns`). Cloudflare сам додасть записи `MX` і `SPF`.
+2. **Routing rules** → `support@neuzeta.com` → переслати на свою особисту пошту (її треба підтвердити листом).
+3. **У домену може бути лише один `SPF`-запис** (`TXT` на `neuzeta.com`, що починається з `v=spf1`). Зараз його ставить лише Email Routing; якщо колись знадобиться ще один сервіс, його `include` дописується в той самий рядок.
+
+### 4. `.env`
 
 ```dotenv
 MAILER=brevo
@@ -65,10 +74,10 @@ APP_BASE_URL=https://neuzeta.com
 
 Конфіг на старті вимагає `BREVO_API_KEY`, `MAIL_FROM` і `APP_BASE_URL`: без останнього посилання в листі вело б на внутрішню адресу сервера.
 
-**Поки сайт не на `neuzeta.com`**, посилання з листа не відкриється, але код із листа працює. Для перевірки локально: `APP_BASE_URL=http://localhost:5173`, тоді працює і посилання.
+Локально: `npm run local -- --mail` — справжні листи через Brevo (у `.env` потрібні `BREVO_API_KEY` і `MAIL_FROM`; `APP_BASE_URL=http://localhost:5173` ставить сам скрипт) і випадкові коди замість тестового 1111-1111.
 
-### 6. Перевірка
+### 5. Перевірка
 
-1. `npm run local` із `MAILER=brevo` у `.env`, вхід на своїй пошті: лист має прийти, а в лозі з'явитися `mail accepted by Brevo`.
+1. `npm run local -- --mail`, вхід на своїй пошті: лист має прийти, а в лозі з'явитися `mail accepted by Brevo`.
 2. У Gmail: **Show original** → `SPF: PASS`, `DKIM: PASS` (домен `neuzeta.com`), `DMARC: PASS`.
 3. Brevo → **Transactional** → **Logs**: лист має статус delivered.
