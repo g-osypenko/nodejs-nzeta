@@ -7,14 +7,22 @@
  * code and the link. Ctrl+C stops everything (the database keeps running: `npm run db:down`).
  * `npm run local -- --mail` sends real letters through Brevo (MAILER=brevo, settings from .env,
  * docs/product/mail.md) with random codes instead of the fixed test code.
+ * `npm run local -- --paygate` takes real PayGate payments (PAYMENTS_PROVIDER=paygate, settings from
+ * .env) and runs the Cloudflare Tunnel that lets PayGate's callback reach this machine
+ * (CLOUDFLARE_TUNNEL_TOKEN, docs/product/payments.md). Both flags may be combined.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseEnv } from 'node:util';
 
 const ROOT = process.cwd();
 const SITE = 'http://localhost:5173';
 const API = 'http://127.0.0.1:3000';
 const REAL_MAIL = process.argv.includes('--mail');
+const PAYGATE = process.argv.includes('--paygate');
+/** winget installs cloudflared here; the PATH of an already open terminal does not have it yet. */
+const CLOUDFLARED_DEFAULT = 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe';
 
 const color = {
   dim: (s: string): string => `\x1b[2m${s}\x1b[0m`,
@@ -92,7 +100,8 @@ function pipe(child: ChildProcess, label: string, transform: (s: string) => stri
       const lines = buffer.split('\n');
       buffer = lines.pop() ?? '';
       for (const l of lines) {
-        if (l.trim() !== '') process.stdout.write(`${label} ${transform(l.trimEnd())}\n`);
+        const out = l.trim() === '' ? '' : transform(l.trimEnd());
+        if (out !== '') process.stdout.write(`${label} ${out}\n`);
       }
     });
   }
@@ -125,6 +134,7 @@ function main(): void {
         COOKIE_SECURE: 'false',
         APP_BASE_URL: SITE,
         DEBUG_HEADERS: 'true',
+        ...(PAYGATE ? { PAYMENTS_PROVIDER: 'paygate' } : {}),
         LOG_LEVEL: process.env['LOG_LEVEL'] ?? 'info',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -138,6 +148,11 @@ function main(): void {
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   pipe(web, color.green('[web]'), (s) => s);
+  const children: [ChildProcess, string][] = [
+    [api, 'API'],
+    [web, 'сайт'],
+  ];
+  if (PAYGATE) children.push([startTunnel(), 'тунель']);
 
   say(
     `сайт:   ${color.bold(SITE)}   ` +
@@ -163,18 +178,14 @@ function main(): void {
     }
   };
   const stop = (): void => {
-    kill(api);
-    kill(web);
+    for (const [child] of children) kill(child);
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
   process.once('SIGHUP', stop); // the terminal window was closed
   process.once('exit', stop);
-  let alive = 2;
-  for (const [child, name] of [
-    [api, 'API'],
-    [web, 'сайт'],
-  ] as const) {
+  let alive = children.length;
+  for (const [child, name] of children) {
     child.once('exit', (code) => {
       alive -= 1;
       if (code !== 0 && code !== null) say(color.red(`${name} зупинився з кодом ${code}`));
@@ -182,6 +193,42 @@ function main(): void {
       stop();
     });
   }
+}
+
+/**
+ * Cloudflare Tunnel for PayGate's callback. The token is read from .env and handed over in the
+ * environment (TUNNEL_TOKEN), not on the command line where other processes could see it. What the
+ * tunnel lets through is configured in Cloudflare: only the callback path (payments.md).
+ */
+function startTunnel(): ChildProcess {
+  const env = existsSync(join(ROOT, '.env'))
+    ? parseEnv(readFileSync(join(ROOT, '.env'), 'utf8'))
+    : {};
+  const token = process.env['CLOUDFLARE_TUNNEL_TOKEN'] ?? env['CLOUDFLARE_TUNNEL_TOKEN'];
+  if (token === undefined || token === '') {
+    say(color.red('--paygate: у .env немає CLOUDFLARE_TUNNEL_TOKEN (docs/product/payments.md)'));
+    process.exit(1);
+  }
+  const exe =
+    process.env['CLOUDFLARED'] ??
+    (existsSync(CLOUDFLARED_DEFAULT) ? CLOUDFLARED_DEFAULT : 'cloudflared');
+  const tunnel = spawn(exe, ['tunnel', '--no-autoupdate', 'run'], {
+    cwd: ROOT,
+    env: { ...process.env, TUNNEL_TOKEN: token },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  tunnel.once('error', (err) => {
+    say(
+      color.red(
+        `cloudflared не запустився (${err.message}): winget install Cloudflare.cloudflared`,
+      ),
+    );
+  });
+  // cloudflared is chatty: only connections and errors are shown.
+  pipe(tunnel, color.magenta('[tunnel]'), (s) =>
+    /Registered tunnel connection|ERR|error/i.test(s) ? s : '',
+  );
+  return tunnel;
 }
 
 main();
