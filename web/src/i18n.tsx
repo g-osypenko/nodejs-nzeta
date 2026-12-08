@@ -300,6 +300,7 @@ const uk = {
     PLAN_NOT_AVAILABLE: 'Цей тариф зараз не продається. Оновіть сторінку й оберіть інший.',
     PAYMENT_METHOD_UNAVAILABLE: 'Ця мережа зараз не приймається. Оберіть іншу.',
     PAYMENTS_UNAVAILABLE: 'Платіжний провайдер не відповідає. Спробуйте за хвилину.',
+    MAIL_UNAVAILABLE: 'Не вдалося надіслати лист. Спробуйте за хвилину.',
     ORDER_NOT_PAYABLE: 'Замовлення вже закрите. Оновіть сторінку.',
     ORDER_PARTLY_PAID:
       'На це замовлення вже надійшла частина оплати в іншій мережі. Доплатіть туди ж.',
@@ -590,6 +591,7 @@ const en: Messages = {
       'This plan is not on sale right now. Reload the page and choose another one.',
     PAYMENT_METHOD_UNAVAILABLE: 'This network is not accepted right now. Choose another one.',
     PAYMENTS_UNAVAILABLE: 'The payment provider does not answer. Try again in a minute.',
+    MAIL_UNAVAILABLE: 'The letter could not be sent. Try again in a minute.',
     ORDER_NOT_PAYABLE: 'The order is already closed. Reload the page.',
     ORDER_PARTLY_PAID:
       'Part of this order is already paid on another network. Send the rest there.',
