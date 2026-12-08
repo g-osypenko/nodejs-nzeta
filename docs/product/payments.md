@@ -120,9 +120,22 @@ npm run dev:pay-crypto -- <invoiceId> <method> <amount>
 
 1. Отримати власний API-ендпоінт (див. нижче) і вписати в `PAYGATE_API_DOMAIN`.
 2. Завести гаманці (див. primer) і вписати `PAYGATE_WALLET_*`: EVM `0x…` (BNB Chain і Polygon), TRON `T…`, Solana (адреса Solana з Trust Wallet). Мережа без гаманця покупцю не показується.
-3. `PAYGATE_CALLBACK_URL` має бути доступний з інтернету: для тестів — Cloudflare Tunnel до `localhost:3000`.
+3. `PAYGATE_CALLBACK_URL` має бути доступний з інтернету: для тестів — Cloudflare Tunnel до `localhost:3000` (див. нижче).
 4. `PAYGATE_CALLBACK_SECRET`: 64 випадкові hex-символи.
 5. `PAYMENTS_PROVIDER=paygate`, перезапуск. Тестовий платіж на мінімальну суму в Polygon або TON.
+
+### Тест на своїй машині: Cloudflare Tunnel
+
+`npm run local -- --paygate` (можна разом з `--mail`): `PAYMENTS_PROVIDER=paygate` і тунель `cloudflared` в одному процесі. Налаштовано 2026-12-08 через API Cloudflare:
+
+- тунель `nzeta-dev` (керується з Cloudflare, `config_src: cloudflare`), адреса `dev.neuzeta.com` — `CNAME` на `<id>.cfargotunnel.com` з проксі;
+- **назовні відкрито лише callback:** правило входу `hostname dev.neuzeta.com`, `path ^/api/v1/payments/crypto/callback$` → `http://127.0.0.1:3000`, решта — `http_status:404`. Локальний сайт має тестовий код входу та dev-webhook: відкривати його цілком не можна;
+- у `.env`: `CLOUDFLARE_TUNNEL_TOKEN` (скрипт передає його `cloudflared` через змінну оточення `TUNNEL_TOKEN`, не в командному рядку), `PAYGATE_CALLBACK_URL=https://dev.neuzeta.com/api/v1/payments/crypto/callback`, `PAYGATE_CALLBACK_SECRET`;
+- `cloudflared`: `winget install Cloudflare.cloudflared`.
+
+Перевірка ззовні: `https://dev.neuzeta.com/` і будь-яка інша адреса → `404`; callback без підпису → `403 FORBIDDEN` від нашого сервера.
+
+Тунель працює, лише поки запущений `npm run local -- --paygate`: callback, що прийшов, коли машина вимкнена, PayGate повторює (як довго — не задокументовано), а гроші вже на гаманці в будь-якому разі.
 
 ### Власний ендпоінт
 
