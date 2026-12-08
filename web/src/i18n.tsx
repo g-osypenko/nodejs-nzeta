@@ -217,6 +217,8 @@ const uk = {
     cardPartial: (received: string, amount: string): string =>
       `Від провайдера надійшло ${received} з $${amount}: цього замало, щоб видати ключ.`,
     orCrypto: 'або криптою',
+    payHelp: 'Не виходить оплатити? Допоможемо',
+    payHelpLink: 'в Discord',
     pendingNote:
       'Оберіть мережу й монету (USDT або USDC): покажемо адресу й точну суму. Ключ з’явиться тут сам.',
     payWith: 'Мережа й монета',
@@ -511,6 +513,8 @@ const en: Messages = {
     cardPartial: (received, amount) =>
       `The provider sent ${received} of $${amount}: not enough to issue the key.`,
     orCrypto: 'or pay with crypto',
+    payHelp: 'Trouble paying? We will help',
+    payHelpLink: 'on Discord',
     pendingNote:
       'Choose a network and a coin (USDT or USDC): we will show the address and the exact amount. Your key will appear here.',
     payWith: 'Network and coin',
