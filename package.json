@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx watch --conditions=source src/index.ts",
     "local": "tsx scripts/dev.ts",
+    "deploy:checkout": "tsx scripts/deploy-checkout-worker.ts",
     "dev:pay": "tsx scripts/dev-pay.ts",
     "dev:pay-crypto": "tsx scripts/dev-pay-crypto.ts",
     "build": "npm run build -w @lch/auth-core && tsc -p tsconfig.build.json",
