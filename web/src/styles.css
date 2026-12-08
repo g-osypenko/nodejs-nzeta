@@ -452,6 +452,24 @@ a {
   margin: 16px 0;
 }
 
+/* "Trouble paying? Discord": visible, but quieter than the payment buttons */
+.pay-help {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 10px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.pay-help .icon {
+  flex: none;
+  color: var(--accent);
+}
+
 p.small {
   font-size: 0.85rem;
 }

@@ -10,6 +10,7 @@ import {
 import { useI18n } from '../i18n';
 import { CARD_LOGO_BOXES, CARD_LOGOS, NETWORK_LOGOS } from '../card-logos';
 import { CopyButton } from '../CopyButton';
+import { DiscordIcon } from '../DiscordIcon';
 import { DISCORD_INVITE } from '../links';
 import { useAuthed } from './useAuthed';
 
@@ -194,6 +195,7 @@ function CardPayment({
             {invoice ? t.order.cardAgain : t.order.payByCard}
           </button>
           <p className="muted small">{t.order.cardNote}</p>
+          <p className="muted small">{t.order.cardRegions}</p>
         </>
       ) : (
         <>
@@ -201,12 +203,17 @@ function CardPayment({
             <strong>{t.order.cardTitle}</strong>
           </p>
           <p className="muted small">{t.order.cardChoose}</p>
+          <p className="muted small">{t.order.cardRegions}</p>
           {options === null && failure === null && <p className="muted">{t.loading}</p>}
           {options?.length === 0 && <p className="muted">{t.order.cardNone}</p>}
           {options && options.length > 0 && (
             <div className="service-grid">
               {options.map((o) => {
-                const { name, note } = splitServiceName(o.name);
+                // PayGate calls the plain card service "Stix": buyers look for "card".
+                const { name, note } =
+                  o.provider === 'creditcard'
+                    ? { name: t.order.cardAny, note: o.name }
+                    : splitServiceName(o.name);
                 return (
                   <button
                     key={o.provider}
@@ -400,6 +407,15 @@ function Payment({
   if (!showCard && !showCrypto) return <p className="muted">{t.order.paymentsOff}</p>;
   return (
     <>
+      <p className="pay-help">
+        <DiscordIcon />
+        <span>
+          {t.order.payHelp}{' '}
+          <a href={DISCORD_INVITE} target="_blank" rel="noopener noreferrer">
+            {t.order.payHelpLink}
+          </a>
+        </span>
+      </p>
       {showCard && <CardPayment orderId={orderId} current={card} onChanged={onChanged} />}
       {showCard && showCrypto && <p className="or">{t.order.orCrypto}</p>}
       {showCrypto && (
