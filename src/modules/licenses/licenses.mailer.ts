@@ -87,7 +87,7 @@ export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): 
     `Підтримка: ${links.supportUrl}`,
     '',
   ].join('\n');
-  return { to: r.email, subject: 'neuzeta: your license key / ваш ключ ліцензії', text, receipt };
+  return { to: r.email, subject: 'nzeta: your license key / ваш ключ ліцензії', text, receipt };
 }
 
 /** Production: the letter goes out through the mail transport (Brevo). */

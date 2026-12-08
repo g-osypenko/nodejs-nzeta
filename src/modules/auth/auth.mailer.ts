@@ -52,7 +52,7 @@ export function signInLetter(
   ].join('\n');
   return {
     to: message.email,
-    subject: `${message.code} — neuzeta sign-in code / код для входу`,
+    subject: `${message.code} — nzeta sign-in code / код для входу`,
     text,
   };
 }
