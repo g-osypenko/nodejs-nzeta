@@ -194,6 +194,7 @@ function CardPayment({
             {invoice ? t.order.cardAgain : t.order.payByCard}
           </button>
           <p className="muted small">{t.order.cardNote}</p>
+          <p className="muted small">{t.order.cardRegions}</p>
         </>
       ) : (
         <>
@@ -201,12 +202,17 @@ function CardPayment({
             <strong>{t.order.cardTitle}</strong>
           </p>
           <p className="muted small">{t.order.cardChoose}</p>
+          <p className="muted small">{t.order.cardRegions}</p>
           {options === null && failure === null && <p className="muted">{t.loading}</p>}
           {options?.length === 0 && <p className="muted">{t.order.cardNone}</p>}
           {options && options.length > 0 && (
             <div className="service-grid">
               {options.map((o) => {
-                const { name, note } = splitServiceName(o.name);
+                // PayGate calls the plain card service "Stix": buyers look for "card".
+                const { name, note } =
+                  o.provider === 'creditcard'
+                    ? { name: t.order.cardAny, note: o.name }
+                    : splitServiceName(o.name);
                 return (
                   <button
                     key={o.provider}

@@ -203,6 +203,9 @@ const uk = {
     pending: 'очікує оплати',
     payByCard: 'Оплатити карткою',
     cardNote: 'Visa, Mastercard, Apple Pay, Google Pay та інші.',
+    cardRegions:
+      'Картку приймають не в усіх країнах: сервіси з позначкою USA чи EU/EEA — лише для акаунтів звідти. З України, Казахстану та більшості країн СНД карткою зараз, найімовірніше, не вийде: оплатіть криптою (USDT або USDC), купити її можна, наприклад, на Binance P2P.',
+    cardAny: 'Visa / Mastercard',
     cardTitle: 'Оплата карткою',
     cardChoose:
       'Оберіть платіжний сервіс. У кожного своя комісія, вона вже входить у ціну. Відкриється сторінка сервісу.',
@@ -495,6 +498,9 @@ const en: Messages = {
     pending: 'awaiting payment',
     payByCard: 'Pay by card',
     cardNote: 'Visa, Mastercard, Apple Pay, Google Pay and more.',
+    cardRegions:
+      'Cards are not accepted everywhere: services marked USA or EU/EEA work only for accounts from there. From Ukraine, Kazakhstan and most CIS countries a card will most likely not work right now: pay with crypto (USDT or USDC), which you can buy e.g. on Binance P2P.',
+    cardAny: 'Visa / Mastercard',
     cardTitle: 'Card payment',
     cardChoose:
       "Choose a payment service. Each has its own fee, already in the price. The service's page opens.",
