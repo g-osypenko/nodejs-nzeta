@@ -83,7 +83,8 @@ export interface LoaderService {
 
   // --- publishing (owner's scripts, bearer LOADER_RELEASE_TOKEN) ---
   assertPublisher(token: string | null): void;
-  hasBlob(sha256: string): Promise<boolean>;
+  /** Stored blob's compressed size; `null` = not stored. */
+  blobZsize(sha256: string): Promise<number | null>;
   putBlob(sha256: string, compressed: Readable): Promise<{ size: number; zsize: number }>;
   publishRelease(manifest: LoaderReleaseManifest): Promise<LoaderRelease>;
   setCurrentRelease(release: string): Promise<void>;
@@ -392,8 +393,8 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
         throw new AppError('UNAUTHENTICATED', 'Release token required');
     },
 
-    async hasBlob(sha256) {
-      return (await blobs().zsize(sha256)) !== null;
+    async blobZsize(sha256) {
+      return blobs().zsize(sha256);
     },
 
     async putBlob(sha256, compressed) {

@@ -154,7 +154,9 @@ describe('loader distribution API', () => {
       const put = await admin('PUT', `/admin/loader/blobs/${TRT.sha256}`, { raw: TRT.z });
       expect(put.statusCode).toBe(201);
       expect(put.json()).toEqual({ sha256: TRT.sha256, size: TRT.raw.length, zsize: TRT.z.length });
-      expect((await admin('HEAD', `/admin/loader/blobs/${TRT.sha256}`)).statusCode).toBe(200);
+      const head = await admin('HEAD', `/admin/loader/blobs/${TRT.sha256}`);
+      expect(head.statusCode).toBe(200);
+      expect(head.headers['x-zsize']).toBe(String(TRT.z.length));
     });
 
     it('rejects a blob whose content hashes to something else, and a body that is not zstd', async () => {

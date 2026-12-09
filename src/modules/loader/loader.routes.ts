@@ -148,7 +148,10 @@ export function loaderAdminRoutes(loader: LoaderService): FastifyPluginAsync {
 
     app.head('/admin/loader/blobs/:sha256', async (request, reply) => {
       const { sha256 } = ShaParam.parse(request.params);
-      return reply.status((await loader.hasBlob(sha256)) ? 200 : 404).send();
+      const zsize = await loader.blobZsize(sha256);
+      // x-zsize: the publishing script needs it for the manifest without uploading the file again
+      if (zsize === null) return reply.status(404).send();
+      return reply.status(200).header('x-zsize', String(zsize)).send();
     });
 
     app.put('/admin/loader/blobs/:sha256', async (request, reply) => {
