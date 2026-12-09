@@ -4,6 +4,10 @@ import type {
   CryptoReceiptRow,
   LicenseRow,
   LicenseTier,
+  LoaderModel,
+  LoaderRelease,
+  LoaderSelf,
+  LoaderSession,
   LoginChallengeRow,
   OrderRow,
   PaymentEventRow,
@@ -29,6 +33,12 @@ export interface MemoryStore {
   cryptoInvoices: Map<string, CryptoInvoiceRow>;
   /** Keyed by `${invoiceId}:${txid}` — the primary key of crypto_receipts. */
   cryptoReceipts: Map<string, CryptoReceiptRow>;
+  /** Keyed by token_hash. */
+  loaderSessions: Map<string, LoaderSession>;
+  loaderReleases: Map<string, LoaderRelease>;
+  /** Keyed by key_id. */
+  loaderModels: Map<string, LoaderModel>;
+  loaderSelf: Map<string, LoaderSelf>;
 }
 
 /**
@@ -80,5 +90,9 @@ export function createMemoryStore(): MemoryStore {
     configs: new Map(),
     cryptoInvoices: new Map(),
     cryptoReceipts: new Map(),
+    loaderSessions: new Map(),
+    loaderReleases: new Map(),
+    loaderModels: new Map(),
+    loaderSelf: new Map(),
   };
 }

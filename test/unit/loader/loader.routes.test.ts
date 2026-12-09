@@ -1,6 +1,7 @@
 import fastify, { type LightMyRequestResponse } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loaderRoutes } from '../../../src/modules/loader/loader.routes.js';
+import type { LoaderService } from '../../../src/modules/loader/loader.service.js';
 import { createTestApp, type TestApp } from '../../support/app.js';
 
 describe('POST /api/v1/loader/handshake — transport contract', () => {
@@ -48,17 +49,28 @@ describe('POST /api/v1/loader/handshake — transport contract', () => {
 describe('loader routes — response shape', () => {
   it('serialises expires_at as ISO string, or null when the service has no expiry', async () => {
     const expiresAt = new Date('2030-01-02T03:04:05.000Z');
+    const session = { sessionToken: 'tok', heartbeatSec: 30, sessionTimeoutSec: 90 };
     const results = [
-      { action: 'BOUND' as const, tier: 'READY_ENGINE' as const, model: 'OW' as const, expiresAt },
+      {
+        action: 'BOUND' as const,
+        tier: 'READY_ENGINE' as const,
+        model: 'OW' as const,
+        expiresAt,
+        ...session,
+      },
       {
         action: 'AUTHENTICATED' as const,
         tier: 'READY_ENGINE' as const,
         model: null,
         expiresAt: null,
+        ...session,
       },
     ];
     const app = fastify();
-    await app.register(loaderRoutes({ handshake: async () => results.shift() ?? results[0]! }));
+    const stub = {
+      handshake: async (): Promise<(typeof results)[number]> => results.shift() ?? results[0]!,
+    };
+    await app.register(loaderRoutes(stub as unknown as LoaderService));
 
     const body = { license_key: 'APP-AAAA-BBBB-CCCC', hwid: 'HWID-0000-0001' };
     const first = await app.inject({ method: 'POST', url: '/loader/handshake', payload: body });
@@ -70,6 +82,9 @@ describe('loader routes — response shape', () => {
       tier: 'READY_ENGINE',
       model: 'OW',
       expires_at: '2030-01-02T03:04:05.000Z',
+      session_token: 'tok',
+      heartbeat_sec: 30,
+      session_timeout_sec: 90,
     });
     expect(second.json()).toEqual({
       status: 'OK',
@@ -77,6 +92,9 @@ describe('loader routes — response shape', () => {
       tier: 'READY_ENGINE',
       model: null,
       expires_at: null,
+      session_token: 'tok',
+      heartbeat_sec: 30,
+      session_timeout_sec: 90,
     });
     await app.close();
   });

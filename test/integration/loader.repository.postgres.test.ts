@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { createPostgresLoaderRepository } from '../../src/modules/loader/loader.repository.postgres.js';
-import type { LoaderRepository } from '../../src/modules/loader/loader.repository.js';
+import type {
+  LoaderReleaseManifest,
+  LoaderRepository,
+  NewLoaderModel,
+} from '../../src/modules/loader/loader.repository.js';
 import { createDb, type Db } from '../../src/shared/db/client.js';
 import type { LicenseRow } from '../../src/shared/db/rows.js';
 import { generateLicenseKey } from '../../src/shared/license-key.js';
@@ -43,6 +47,7 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
   it('findByKey returns the narrow read model with typed columns, or null', async () => {
     const license = await insertLicense({ durationDays: 7 });
     expect(await repo.findByKey(license.key)).toEqual({
+      id: license.id,
       key: license.key,
       hwid: null,
       status: 'UNACTIVATED',
@@ -63,6 +68,7 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
     const license = await insertLicense({ durationDays: 7 });
     const bound = await repo.bindHwid(license.key, 'HWID-PG-0001', now);
     expect(bound).toEqual({
+      id: license.id,
       key: license.key,
       hwid: 'HWID-PG-0001',
       status: 'ACTIVE',
@@ -102,5 +108,81 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
     expect(winners).toHaveLength(1);
     const [row] = await sql<LicenseRow[]>`SELECT * FROM licenses WHERE id = ${license.id}`;
     expect(row?.hwid).toBe(winners[0]?.hwid);
+  });
+
+  describe('loader distribution tables (migrations/008)', () => {
+    const file = (n: number): { path: string; size: number; zsize: number; sha256: string } => ({
+      path: `f${n}.dll`,
+      size: 3_000_000_000 + n, // above int4: sizes are bigint
+      zsize: 1000 + n,
+      sha256: n.toString(16).padStart(64, '0'),
+    });
+
+    it('sessions: a new one replaces the open ones of the license; end keeps the first reason', async () => {
+      const license = await insertLicense({ hwid: 'HWID-PG-1', status: 'ACTIVE' });
+      await repo.openSession({ tokenHash: 'h1', licenseId: license.id, hwid: 'HWID-PG-1', now });
+      await repo.openSession({ tokenHash: 'h2', licenseId: license.id, hwid: 'HWID-PG-1', now });
+      const first = await repo.findSession('h1');
+      expect(first?.session).toMatchObject({ endReason: 'replaced', hwid: 'HWID-PG-1' });
+      expect(first?.license).toMatchObject({ id: license.id, key: license.key, status: 'ACTIVE' });
+      expect((await repo.findSession('h2'))?.session.endedAt).toBeNull();
+
+      const later = new Date(now.getTime() + 5000);
+      await repo.touchSession('h2', later);
+      expect((await repo.findSession('h2'))?.session.lastSeenAt).toEqual(later);
+      await repo.endSession('h2', 'logout', later);
+      await repo.endSession('h2', 'banned', later);
+      expect((await repo.findSession('h2'))?.session.endReason).toBe('logout');
+      expect(await repo.findSession('nope')).toBeNull();
+    });
+
+    it('releases: one current at a time, rollback, bigint sizes come back as numbers', async () => {
+      const manifest = (release: string): LoaderReleaseManifest => ({
+        release,
+        cuda: null,
+        variants: { generic: { files: [file(1), file(2)] } },
+      });
+      await repo.publishRelease(manifest('1.0'), now);
+      await repo.publishRelease(manifest('1.1'), now);
+      expect((await repo.currentRelease())?.release).toBe('1.1');
+      expect((await repo.currentRelease())?.manifest.variants.generic?.files[0]).toEqual(file(1));
+      expect(await repo.setCurrentRelease('1.0')).toBe(true);
+      expect((await repo.currentRelease())?.release).toBe('1.0');
+      expect(await repo.setCurrentRelease('9.9')).toBe(false);
+      expect((await repo.currentRelease())?.release).toBe('1.0');
+    });
+
+    it('models: publishing retires the game’s others; retire; find', async () => {
+      const model = (keyId: string, n: number): NewLoaderModel => ({
+        keyId,
+        game: 'RW',
+        ...file(n),
+      });
+      await repo.publishModel(model('RW_v1', 10), true, now);
+      await repo.publishModel({ ...model('AL_v1', 11), game: 'AL' }, true, now);
+      await repo.publishModel(model('RW_v2', 12), true, now);
+      expect((await repo.currentModels('RW')).map((m) => m.keyId)).toEqual(['RW_v2']);
+      expect((await repo.currentModels('AL')).map((m) => m.keyId)).toEqual(['AL_v1']);
+      expect(await repo.findModel('RW_v1')).toMatchObject({ retiredAt: now, size: file(10).size });
+      expect(await repo.retireModel('RW_v2', now)).toBe(true);
+      expect(await repo.retireModel('RW_v2', now)).toBe(false);
+      expect(await repo.currentModels('RW')).toEqual([]);
+    });
+
+    it('loader self: the last published is current', async () => {
+      await repo.publishSelf(
+        { version: '0.2', minVersion: '0.2', size: 10, sha256: file(20).sha256 },
+        now,
+      );
+      await repo.publishSelf(
+        { version: '0.3', minVersion: '0.2', size: 11, sha256: file(21).sha256 },
+        now,
+      );
+      expect(await repo.currentSelf()).toMatchObject({
+        version: '0.3',
+        minVersion: '0.2',
+        size: 11,
+      });
+    });
   });
 });

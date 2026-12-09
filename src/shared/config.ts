@@ -91,6 +91,17 @@ const EnvSchema = z
     // Estimated fee of the card service itself. PayGate states its own share per service (2–7 %);
     // the buyer pays both on top of the price (docs/product/payments.md).
     PAYGATE_CARD_PROVIDER_FEE_PERCENT: z.coerce.number().min(0).max(20).default(4),
+    // Loader distribution (docs/product/loader-contract.md). Without the secret the loader gets no
+    // model keys, without the token nothing can be published; both answer 503 LOADER_UNAVAILABLE.
+    LOADER_MODELS_SECRET: z
+      .string()
+      .min(32, 'LOADER_MODELS_SECRET must be at least 32 chars')
+      .optional(),
+    LOADER_RELEASE_TOKEN: z
+      .string()
+      .min(32, 'LOADER_RELEASE_TOKEN must be at least 32 chars')
+      .optional(),
+    LOADER_BLOB_DIR: z.string().min(1).default('var/loader-blobs'),
     NODE_ENV: z.string().optional(),
   })
   .refine((env) => env.DATA_SOURCE === 'memory' || env.DATABASE_URL !== undefined, {
@@ -190,6 +201,15 @@ export interface AppConfig {
   loginCodeTtlMinutes: number;
   /** Development only: the fixed value of every sign-in code; `null` = random codes. */
   devLoginCode: string | null;
+  /** Loader distribution: program files, ready models, sessions (docs/product/loader-contract.md). */
+  loader: {
+    /** HMAC secret the model keys derive from; `null` = no model keys (503). */
+    modelsSecret: string | null;
+    /** Bearer token of the publishing API (/admin/loader/*); `null` = publishing is off (503). */
+    releaseToken: string | null;
+    /** Folder of the stored files: <dir>/<first 2 of sha256>/<sha256>.zst */
+    blobDir: string;
+  };
   /** Payment provider; `paygate` is set only for PayGate. */
   payments: {
     provider: 'fake' | 'paygate' | 'none';
@@ -243,6 +263,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     trustProxy: e.TRUST_PROXY ?? null,
     loginCodeTtlMinutes: e.LOGIN_CODE_TTL_MINUTES,
     devLoginCode: e.DEV_LOGIN_CODE ?? null,
+    loader: {
+      modelsSecret: e.LOADER_MODELS_SECRET ?? null,
+      releaseToken: e.LOADER_RELEASE_TOKEN ?? null,
+      blobDir: e.LOADER_BLOB_DIR,
+    },
     payments: {
       provider: e.PAYMENTS_PROVIDER,
       cardProviderFeeRate: e.PAYGATE_CARD_PROVIDER_FEE_PERCENT / 100,

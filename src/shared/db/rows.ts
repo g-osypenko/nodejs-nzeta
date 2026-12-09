@@ -131,3 +131,80 @@ export interface ConfigRow {
   payload: JsonObject;
   updatedAt: Date;
 }
+
+// --- loader distribution (migrations/008) ---------------------------------
+
+/** Why a session is over (docs/product/loader-contract.md, «Сесія»). */
+export type SessionEndReason =
+  'replaced' | 'timeout' | 'logout' | 'banned' | 'expired' | 'hwid_reset';
+
+export interface LoaderSession {
+  tokenHash: string;
+  licenseId: string;
+  hwid: string;
+  createdAt: Date;
+  lastSeenAt: Date;
+  endedAt: Date | null;
+  endReason: SessionEndReason | null;
+}
+
+/** What a file is to the loader: only for the progress it shows. */
+export type LoaderFileKind = 'program' | 'runtime' | 'builder' | 'model';
+
+/** One file of the program, addressed by its content. */
+export interface LoaderFile {
+  /** Relative to the program folder, `/`-separated. */
+  path: string;
+  size: number;
+  /** Bytes on the wire: the file is stored and sent zstd-compressed. */
+  zsize: number;
+  sha256: string;
+  kind?: LoaderFileKind | undefined;
+}
+
+export interface LoaderVariant {
+  files: LoaderFile[];
+  /** TensorRT engine builder per compute capability ("86" → its file); NVIDIA variant only. */
+  builders?: Record<string, LoaderFile> | undefined;
+}
+
+export interface LoaderCuda {
+  major: number;
+  dll: string;
+  url: string;
+}
+
+/** What the owner publishes: every file of every variant of one program version. */
+export interface LoaderReleaseManifest {
+  release: string;
+  cuda: LoaderCuda | null;
+  variants: { nvidia?: LoaderVariant | undefined; generic?: LoaderVariant | undefined };
+}
+
+export interface LoaderRelease {
+  release: string;
+  manifest: LoaderReleaseManifest;
+  createdAt: Date;
+  isCurrent: boolean;
+}
+
+export interface LoaderModel extends LoaderFile {
+  /** Name of the sealed model without extension; the content key derives from it. */
+  keyId: string;
+  game: ReadyModel;
+  createdAt: Date;
+  retiredAt: Date | null;
+}
+
+export type NewLoaderModel = Omit<LoaderModel, 'createdAt' | 'retiredAt'>;
+
+export interface LoaderSelf {
+  version: string;
+  minVersion: string;
+  size: number;
+  sha256: string;
+  createdAt: Date;
+  isCurrent: boolean;
+}
+
+export type NewLoaderSelf = Omit<LoaderSelf, 'createdAt' | 'isCurrent'>;

@@ -1,6 +1,6 @@
 import type { AppConfig } from './shared/config.js';
 import { assertDbReachable, createDb } from './shared/db/client.js';
-import { createMemoryStore } from './shared/db/memory-store.js';
+import { createMemoryStore, type MemoryStore } from './shared/db/memory-store.js';
 import { createBrevoTransport } from './shared/mail.js';
 import type { AuthRepository, LoginCodeRepository } from './modules/auth/auth.repository.js';
 import {
@@ -44,6 +44,7 @@ import { createPayGateProvider } from './modules/licenses/licenses.payments.payg
 import type { LoaderRepository } from './modules/loader/loader.repository.js';
 import { createMemoryLoaderRepository } from './modules/loader/loader.repository.memory.js';
 import { createPostgresLoaderRepository } from './modules/loader/loader.repository.postgres.js';
+import { createDiskBlobStore } from './modules/loader/loader.blobs.js';
 import { createLoaderService, type LoaderService } from './modules/loader/loader.service.js';
 
 export interface Repositories {
@@ -68,6 +69,8 @@ export interface Container {
   outbox: readonly SentMail[] | null;
   /** Purchase letters of MAILER=memory; `null` for the other mailers. */
   purchaseOutbox: readonly PurchaseLetter[] | null;
+  /** The store of DATA_SOURCE=memory (tests seed and inspect it); `null` on Postgres. */
+  memoryStore: MemoryStore | null;
   /** Throws if a backing resource is unavailable (used by GET /health). */
   checkHealth(): Promise<'memory' | 'up'>;
   close(): Promise<void>;
@@ -75,6 +78,7 @@ export interface Container {
 
 interface DataLayer {
   repos: Repositories;
+  memoryStore: MemoryStore | null;
   checkHealth(): Promise<'memory' | 'up'>;
   close(): Promise<void>;
 }
@@ -89,6 +93,7 @@ function createMemoryDataLayer(): DataLayer {
       configs: createMemoryConfigsRepository(store),
       loader: createMemoryLoaderRepository(store),
     },
+    memoryStore: store,
     checkHealth: async () => 'memory',
     close: async () => undefined,
   };
@@ -114,6 +119,7 @@ async function createPostgresDataLayer(config: AppConfig): Promise<DataLayer> {
       configs: createPostgresConfigsRepository(sql),
       loader: createPostgresLoaderRepository(sql),
     },
+    memoryStore: null,
     checkHealth: async () => {
       await sql`SELECT 1`;
       return 'up';
@@ -182,7 +188,12 @@ export async function createContainer(config: AppConfig): Promise<Container> {
       cardProviderFeeRate: config.payments.cardProviderFeeRate,
     }),
     configs: createConfigsService({ repo: repos.configs }),
-    loader: createLoaderService({ repo: repos.loader }),
+    loader: createLoaderService({
+      repo: repos.loader,
+      blobs: createDiskBlobStore(config.loader.blobDir),
+      modelsSecret: config.loader.modelsSecret,
+      releaseToken: config.loader.releaseToken,
+    }),
   };
 
   // The admin has no password either: the account exists with role ADMIN and signs in by code.
@@ -193,6 +204,7 @@ export async function createContainer(config: AppConfig): Promise<Container> {
     services,
     outbox,
     purchaseOutbox,
+    memoryStore: data.memoryStore,
     checkHealth: data.checkHealth,
     close: data.close,
   };
