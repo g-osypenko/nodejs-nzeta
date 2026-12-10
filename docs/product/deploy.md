@@ -48,3 +48,22 @@
 `NODE_ENV=production` (у compose), `APP_BASE_URL=https://neuzeta.com`, `ADMIN_EMAIL`, `WEBHOOK_SECRET`, `PG_PASSWORD`, `MAILER=brevo` + `BREVO_API_KEY`, `MAIL_FROM`, `MAIL_FROM_NAME`, `MAIL_REPLY_TO`, `PAYMENTS_PROVIDER=paygate` + `PAYGATE_API_DOMAIN`, `PAYGATE_CALLBACK_URL=https://neuzeta.com/api/v1/payments/crypto/callback`, `PAYGATE_CALLBACK_SECRET`, `PAYGATE_WALLET_*`, `PAYGATE_CHECKOUT_DOMAIN`, `LOADER_MODELS_SECRET`, `LOADER_RELEASE_TOKEN`.
 
 Brevo приймає API-запити лише з дозволених IP: адресу VPS треба додати на https://app.brevo.com/security/authorised_ips ([mail.md](mail.md)).
+
+## Стан на 2026-12-10
+
+Сервер запущено 2026-12-10, покупців ще немає. На ньому гілка `product/hero-title` (`d5e338e`), застосовано міграції до `009`.
+
+| Гілка                          | Що                                                                                       | PR                   |
+| :----------------------------- | :--------------------------------------------------------------------------------------- | :------------------- |
+| `product/loader-v2`            | лоадер v2; один ключ Ready Engine (`RE-`) на всі моделі                                  | #35 → `product/base` |
+| `product/vps-deploy`           | цей деплой: compose, `update.sh`, бекапи                                                 | #36 → `product/base` |
+| `product/ready-models-cleanup` | міграція 009: колонки `model` видалено, код гри моделі — будь-які 2–8 `A-Z0-9`           | —                    |
+| `product/key-letters`          | лист із ключем, виданим адміном на акаунт; посилання на лоадер у листах; `GET /download` | —                    |
+| `product/site-download`        | кнопка «Завантажити лоадер» (головна, «Мої ліцензії»); листи лише англійською            | —                    |
+| `product/hero-title`           | заголовок головної «Neural Zeta · AI CV tracking engine»                                 | —                    |
+
+Кожна гілка відгалужена від попередньої. Вливати по черзі в `product/base`, потім `product/base` → `main` (образи CI збирає лише з `main`). Поки не влито, сервер оновлюють з останньої гілки ланцюжка.
+
+Опубліковано лоадером: випуск програми `2026.12.10-1345` (nvidia і generic, збирачі TensorRT 75 / 86 / 89 / 120), моделі `OW` (OH 288x384), `RW`, `AL`, лоадер `0.4` (мінімум `0.2`).
+
+Правила викатки й публікації для агента — скіл `prod-deploy` у репозиторії `verse3_oh` (`.claude/skills/prod-deploy`): перевірки до, одна команда `ssh -o BatchMode=yes root@46.62.174.66 /srv/nzeta/src/deploy/vps/update.sh <гілка>`, перевірки після, відкат, заборони.
