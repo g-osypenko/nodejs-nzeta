@@ -157,7 +157,11 @@ export function PlansPage(): ReactElement {
         </div>
         {error && <p className="error">{error}</p>}
         {plans === null && !error && <p className="muted">{t.loading}</p>}
-        <div className="grid">
+        {/* key={period}: the month/quarter toggle builds the cards anew. A browser page translator
+            (Chrome/Yandex "Translate this page") swaps React's text nodes for its own <font>
+            wrappers; updating those cards in place crashed the page with "removeChild: the node
+            to be removed is not a child of this node" (a visitor, 2026-12-10). */}
+        <div className="grid" key={period}>
           {offers.map(({ tier, plan, monthly }, i) => {
             const saving = savingPercent(plan, monthly);
             const months = (plan.durationDays ?? 30) / 30;
@@ -170,9 +174,13 @@ export function PlansPage(): ReactElement {
               >
                 <h3>{t.plans.tiers[tier]}</h3>
                 <p className="price">{formatPrice(plan.priceCents ?? 0)}</p>
+                {/* Text that comes and goes sits in its own element, never as a bare text node
+                    (the page translator note above the grid). */}
                 <p className="muted">
-                  {months > 1 ? t.plans.perMonth(formatPrice((plan.priceCents ?? 0) / months)) : ''}
-                  {saving !== null && <span className="save"> {t.plans.save(saving)}</span>}
+                  {months > 1 && (
+                    <span>{t.plans.perMonth(formatPrice((plan.priceCents ?? 0) / months))}</span>
+                  )}
+                  {saving !== null && <span className="save">{` ${t.plans.save(saving)}`}</span>}
                 </p>
                 <p className="muted">{t.plans.days(plan.durationDays ?? 0)}</p>
                 {step === tier ? (
