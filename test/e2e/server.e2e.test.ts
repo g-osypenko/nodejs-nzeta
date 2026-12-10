@@ -159,7 +159,7 @@ describe('e2e: built server process + Postgres over HTTP', () => {
 
     const order = await api('POST', '/api/v1/orders', {
       token,
-      body: { planId: 'ready-quarterly', model: 'RW' },
+      body: { planId: 'ready-quarterly' },
       headers: { 'idempotency-key': randomUUID() },
     });
     expect(order.status).toBe(201);
@@ -176,13 +176,13 @@ describe('e2e: built server process + Postgres over HTTP', () => {
     const bound = await api('POST', '/api/v1/loader/handshake', {
       body: { license_key: key, hwid: 'HWID-E2E-0001' },
     });
-    expect(key).toMatch(/^RW-/); // Ready Engine key with the RW model
+    expect(key).toMatch(/^RE-/); // a Ready Engine key opens every ready model
     expect(bound.body).toMatchObject({
       status: 'OK',
       action: 'BOUND',
       tier: 'READY_ENGINE',
-      model: 'RW',
     });
+    expect(bound.body).not.toHaveProperty('model');
     const again = await api('POST', '/api/v1/loader/handshake', {
       body: { license_key: key, hwid: 'HWID-E2E-0001' },
     });
