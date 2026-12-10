@@ -1,0 +1,3 @@
+#!/bin/sh
+# docker compose of the production stack with its secrets file: ./dc ps, ./dc logs -f app, ./dc restart app
+exec docker compose --env-file /srv/nzeta/.env -f "$(dirname "$0")/compose.yml" "$@"
