@@ -138,6 +138,7 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
         cuda: null,
         variants: { generic: { files: [file(1), file(2)] } },
       });
+      expect(await repo.currentRelease()).toBeNull();
       await repo.publishRelease(manifest('1.0'), now);
       await repo.publishRelease(manifest('1.1'), now);
       expect((await repo.currentRelease())?.release).toBe('1.1');
@@ -164,6 +165,12 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       expect(await repo.retireModel('RW_v2', now)).toBe(false);
       expect((await repo.currentModels()).map((m) => m.keyId)).toEqual(['AL_v1']);
 
+      // Published without retiring the others: both of the game are handed out.
+      await repo.publishModel({ ...model('RW_v3', 15), game: 'RW' }, true, now);
+      await repo.publishModel({ ...model('RW_v4', 16), game: 'RW' }, false, now);
+      expect((await repo.currentModels()).map((m) => m.keyId)).toEqual(['AL_v1', 'RW_v3', 'RW_v4']);
+      expect(await repo.findModel('nope')).toBeNull();
+
       // migrations/009: any game code of 2-8 capitals or digits, checked by the database too.
       await repo.publishModel({ ...model('CD_v1', 13), game: 'CD' }, true, now);
       expect(await repo.findModel('CD_v1')).toMatchObject({ game: 'CD' });
@@ -173,6 +180,7 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
     });
 
     it('loader self: the last published is current', async () => {
+      expect(await repo.currentSelf()).toBeNull();
       await repo.publishSelf(
         { version: '0.2', minVersion: '0.2', size: 10, sha256: file(20).sha256 },
         now,

@@ -102,7 +102,7 @@ export interface LoaderDeps {
 
 /** -1 / 0 / 1 for dot-separated numeric versions (0.2 < 0.10); a -suffix is ignored. */
 export function compareVersions(a: string, b: string): number {
-  const parts = (v: string): number[] => (v.split('-')[0] ?? '').split('.').map(Number);
+  const parts = (v: string): number[] => v.replace(/-.*$/, '').split('.').map(Number);
   const pa = parts(a);
   const pb = parts(b);
   for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
@@ -289,8 +289,8 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
     },
 
     async logout(token) {
-      await service.authenticate(token);
-      await repo.endSession(hashToken(token ?? ''), 'logout', new Date());
+      const { session } = await service.authenticate(token);
+      await repo.endSession(session.tokenHash, 'logout', new Date());
     },
 
     async version() {

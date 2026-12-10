@@ -375,6 +375,41 @@ describe('loader distribution API', () => {
       expect(await manifestRelease()).toBe('2026.12.09-1');
       expect(code(await admin('POST', '/admin/loader/releases/1.0/current'))).toBe('NOT_FOUND');
     });
+
+    it('DELETE /admin/loader/models/:key_id takes a model off the manifest; twice → NOT_FOUND', async () => {
+      const token = await tokenOf(license().key);
+      expect((await admin('DELETE', '/admin/loader/models/AL_4K_576x768_v1')).json()).toEqual({
+        status: 'OK',
+      });
+      const files = (await call('GET', '/loader/manifest?variant=generic', { token })).json<{
+        files: { path: string }[];
+      }>().files;
+      expect(files.map((f) => f.path)).not.toContain('models/AL_4K_576x768_v1.nze');
+      expect(code(await admin('DELETE', '/admin/loader/models/AL_4K_576x768_v1'))).toBe(
+        'NOT_FOUND',
+      );
+    });
+
+    it('a Range other than "bytes=N-" sends the whole file; a malformed Authorization is no token', async () => {
+      const token = await tokenOf(license().key);
+      const res = await call('GET', `/loader/blobs/${TRT.sha256}`, {
+        token,
+        headers: { range: 'bytes=3-5' },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.rawPayload.equals(TRT.z)).toBe(true);
+      const basic = await call('POST', '/loader/heartbeat', {
+        headers: { authorization: `Basic ${token}` },
+      });
+      expect(code(basic)).toBe('UNAUTHENTICATED');
+    });
+
+    it('a key without an end date: heartbeat answers expires_at null', async () => {
+      const lifetime = license({ hwid: HWID, status: 'ACTIVE', expiresAt: null });
+      const token = await tokenOf(lifetime.key);
+      const res = await call('POST', '/loader/heartbeat', { token });
+      expect(res.json()).toEqual({ status: 'OK', expires_at: null });
+    });
   });
 
   describe('session', () => {

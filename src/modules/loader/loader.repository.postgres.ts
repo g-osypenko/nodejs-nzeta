@@ -1,5 +1,6 @@
 import type { Db } from '../../shared/db/client.js';
 import { withRetry } from '../../shared/db/retry.js';
+import { returnedRow } from '../../shared/db/returning.js';
 import type {
   LoaderLicense,
   LoaderModel,
@@ -117,14 +118,13 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
         sql.begin(async (tx) => {
           // Clear first: the partial unique index allows one current row at any moment.
           await tx`UPDATE loader_releases SET is_current = false WHERE is_current`;
-          const [row] = await tx<LoaderRelease[]>`
+          const rows = await tx<LoaderRelease[]>`
             INSERT INTO loader_releases (release, manifest, created_at, is_current)
             VALUES (${manifest.release}, ${sql.json(JSON.parse(JSON.stringify(manifest)))}, ${now}, true)
             ON CONFLICT (release)
             DO UPDATE SET manifest = EXCLUDED.manifest, created_at = EXCLUDED.created_at, is_current = true
             RETURNING release, manifest, created_at, is_current`;
-          if (!row) throw new Error('publishRelease returned no row');
-          return row;
+          return returnedRow(rows, 'publishRelease');
         }),
       );
     },
@@ -161,7 +161,7 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
               UPDATE loader_models SET retired_at = ${now}
               WHERE game = ${model.game} AND retired_at IS NULL AND key_id <> ${model.keyId}`;
           }
-          const [row] = await tx<LoaderModel[]>`
+          const rows = await tx<LoaderModel[]>`
             INSERT INTO loader_models (key_id, game, path, size, zsize, sha256, created_at)
             VALUES (${model.keyId}, ${model.game}, ${model.path}, ${model.size}, ${model.zsize},
                     ${model.sha256}, ${now})
@@ -170,8 +170,7 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
               zsize = EXCLUDED.zsize, sha256 = EXCLUDED.sha256, created_at = EXCLUDED.created_at,
               retired_at = NULL
             RETURNING ${MODEL_COLUMNS(sql)}`;
-          if (!row) throw new Error('publishModel returned no row');
-          return row;
+          return returnedRow(rows, 'publishModel');
         }),
       );
     },
@@ -193,15 +192,14 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
       return withRetry('publishSelf', () =>
         sql.begin(async (tx) => {
           await tx`UPDATE loader_self SET is_current = false WHERE is_current`;
-          const [row] = await tx<LoaderSelf[]>`
+          const rows = await tx<LoaderSelf[]>`
             INSERT INTO loader_self (version, min_version, size, sha256, created_at, is_current)
             VALUES (${self.version}, ${self.minVersion}, ${self.size}, ${self.sha256}, ${now}, true)
             ON CONFLICT (version) DO UPDATE SET
               min_version = EXCLUDED.min_version, size = EXCLUDED.size, sha256 = EXCLUDED.sha256,
               created_at = EXCLUDED.created_at, is_current = true
             RETURNING ${SELF_COLUMNS(sql)}`;
-          if (!row) throw new Error('publishSelf returned no row');
-          return row;
+          return returnedRow(rows, 'publishSelf');
         }),
       );
     },
