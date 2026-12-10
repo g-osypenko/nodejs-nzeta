@@ -271,6 +271,29 @@ export function createLicensesService({
     }
   }
 
+  /**
+   * After the admin issued a key to an account: the letter with the key and the loader's link.
+   * A letter that fails is logged, never thrown: the key is issued and is on the owner's licenses page.
+   */
+  async function sendIssuedEmail(license: LicenseRow): Promise<void> {
+    try {
+      const email = await repo.findLicenseOwnerEmail(license.id);
+      if (email === null) return;
+      await mailer.sendIssued({
+        email,
+        licenseKey: license.key,
+        tier: license.tier,
+        durationDays: license.durationDays,
+      });
+      logger.info({ licenseId: license.id }, 'issued key email sent');
+    } catch (err) {
+      logger.error(
+        { err, licenseId: license.id },
+        'issued key email failed: the key is still on the site',
+      );
+    }
+  }
+
   /** Own PENDING order that may still be paid by card: nothing has arrived on any of its invoices. */
   async function payableByCard(orderId: string): Promise<{
     user: AuthUser;
@@ -617,6 +640,7 @@ export function createLicensesService({
         generateKey: generateLicenseKey,
       });
       logger.info({ licenseId: license.id }, 'license issued by admin');
+      if (userId !== null) await sendIssuedEmail(license);
       return license;
     },
 

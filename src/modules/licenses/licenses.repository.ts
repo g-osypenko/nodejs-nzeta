@@ -279,6 +279,8 @@ export interface LicensesRepository {
   recordCryptoReceipt(input: CryptoReceiptInput): Promise<CryptoReceiptOutcome>;
   /** A PAID order with its buyer, plan, license and paying invoice; `null` if not paid. */
   findPurchaseReceipt(orderId: string): Promise<PurchaseReceipt | null>;
+  /** The email of the account a license belongs to; `null` for a key without an owner. */
+  findLicenseOwnerEmail(licenseId: string): Promise<string | null>;
   /** Orders for support, newest first; one query. */
   listAdminOrders(filter: AdminOrderFilter): Promise<AdminOrderRow[]>;
   /** One order with its buyer, license, invoices and every transaction; `null` if unknown. */

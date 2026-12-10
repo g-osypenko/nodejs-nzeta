@@ -650,6 +650,12 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
     });
 
     describe('loader handshake (spec §4.6)', () => {
+      it('GET /download (the link in letters) redirects to the current loader build', async () => {
+        const res = await call('GET', '/download');
+        expect(res.statusCode).toBe(302);
+        expect(res.headers['location']).toBe('/api/v1/loader/self');
+      });
+
       it('BOUND → AUTHENTICATED → HWID_MISMATCH; expiry starts at activation', async () => {
         const { key } = await buyLicense();
         const bound = body(await handshake(key, 'HWID-CONTRACT-A'));

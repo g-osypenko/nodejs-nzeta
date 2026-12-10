@@ -214,6 +214,8 @@ export function buildApp(container: Container): App {
 
   // --- routes ---------------------------------------------------------------
   app.get('/version', async () => ({ status: 'OK', commit: container.config.gitCommit }));
+  // The loader's short address for letters and the site: the current build (loader-contract.md).
+  app.get('/download', async (_request, reply) => reply.redirect('/api/v1/loader/self', 302));
   app.get('/health', async () => ({ status: 'OK', db: await container.checkHealth() }));
   if (container.config.debugRuntime) {
     const runtime = createRuntimeMetrics();

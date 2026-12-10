@@ -142,6 +142,24 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
     expect(row).toEqual({ tier: 'READY_ENGINE', durationDays: 90 });
   });
 
+  it('the owner email of a license (letter of an issued key); null without an owner', async () => {
+    const owned = await repo.issueLicense({
+      userId: user.id,
+      tier: 'READY_ENGINE',
+      durationDays: 30,
+      generateKey: generateLicenseKey,
+    });
+    const free = await repo.issueLicense({
+      userId: null,
+      tier: 'READY_ENGINE',
+      durationDays: 30,
+      generateKey: generateLicenseKey,
+    });
+    expect(await repo.findLicenseOwnerEmail(owned.id)).toBe(user.email);
+    expect(await repo.findLicenseOwnerEmail(free.id)).toBeNull();
+    expect(await repo.findLicenseOwnerEmail(randomUUID())).toBeNull();
+  });
+
   it('license key collision is resolved inside the transaction (ON CONFLICT + regenerate)', async () => {
     const taken = (
       await repo.issueLicense({

@@ -374,6 +374,37 @@ describe('licenses.service', () => {
       expect(ready).toMatchObject({ tier: 'READY_ENGINE' });
       expect(ready.key).toMatch(/^RE-/);
       expect(store.licenses.size).toBe(3);
+
+      // A key issued to an account is mailed to it with the loader's link; one without an owner is not.
+      expect(purchases.issued.map((l) => [l.to, l.key.licenseKey, l.key.tier])).toEqual([
+        [alice.email, owned.key, 'ENGINE'],
+        [alice.email, ready.key, 'READY_ENGINE'],
+      ]);
+      const letter = purchases.issued[1]?.text ?? '';
+      expect(letter).toContain(ready.key);
+      expect(letter).toContain(`${LINKS.appBaseUrl}/download`);
+      expect(letter).toContain('Ready Engine (every ready model)');
+      expect(letter).toContain('30 days');
+    });
+
+    it('adminIssue: a letter that fails is logged, the key is still issued', async () => {
+      svc = createLicensesService({
+        cardProviderFeeRate: 0.04,
+        repo: createMemoryLicensesRepository(store),
+        webhookSecret: SECRET,
+        payments: createFakePaymentProvider(SECRET),
+        mailer: {
+          ...purchases.mailer,
+          sendIssued: async () => {
+            throw new Error('smtp down');
+          },
+        },
+      });
+      const issued = await runAs(admin, () =>
+        svc.adminIssue({ userId: alice.id, tier: 'READY_ENGINE', durationDays: 30 }),
+      );
+      expect(issued.userId).toBe(alice.id);
+      expect(store.licenses.size).toBe(1);
     });
 
     it('adminIssueBatch: N unowned keys of one product, all different; admin only', async () => {
@@ -717,6 +748,7 @@ describe('licenses.service', () => {
           webhookSecret: SECRET,
           payments: createFakePaymentProvider(SECRET),
           mailer: {
+            ...purchases.mailer,
             sendPurchase: async () => {
               throw new Error('smtp down');
             },

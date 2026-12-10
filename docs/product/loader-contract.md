@@ -8,6 +8,7 @@
 
 ```
 лоадер    GET  /loader/version          свіжий лоадер? ні → GET /loader/self, замінити себе
+          (покупцю: https://neuzeta.com/download → 302 на /api/v1/loader/self, посилання в листах)
           POST /loader/handshake        ключ + HWID → токен сесії, продукт, строк
           GET  /loader/manifest         файли програми під цю відеокарту + усі готові моделі (Ready Engine)
           GET  /loader/blobs/:sha256    лише відсутні або змінені файли

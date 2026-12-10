@@ -236,6 +236,12 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       return { kind: 'PAID', licenseKey: license.key };
     },
 
+    async findLicenseOwnerEmail(licenseId) {
+      const license = store.licenses.get(licenseId);
+      if (!license || license.userId === null) return null;
+      return store.users.get(license.userId)?.email ?? null;
+    },
+
     async findPurchaseReceipt(orderId) {
       const order = store.orders.get(orderId);
       if (!order || order.status !== 'PAID' || order.paidAt === null) return null;

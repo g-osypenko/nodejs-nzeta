@@ -295,6 +295,12 @@ export function createPostgresLicensesRepository(sql: Db): LicensesRepository {
       );
     },
 
+    async findLicenseOwnerEmail(licenseId) {
+      const [row] = await sql<{ email: string }[]>`
+        SELECT u.email FROM licenses l JOIN users u ON u.id = l.user_id WHERE l.id = ${licenseId}`;
+      return row?.email ?? null;
+    },
+
     async findPurchaseReceipt(orderId) {
       const [row] = await sql<
         (Omit<PurchaseReceipt, 'crypto'> & {
