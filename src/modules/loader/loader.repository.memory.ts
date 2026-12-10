@@ -8,7 +8,6 @@ const toLoaderLicense = (l: LicenseRow): LoaderLicense => ({
   hwid: l.hwid,
   status: l.status,
   tier: l.tier,
-  model: l.model,
   expiresAt: l.expiresAt,
 });
 
@@ -96,9 +95,9 @@ export function createMemoryLoaderRepository(store: MemoryStore): LoaderReposito
       return true;
     },
 
-    async currentModels(game) {
+    async currentModels() {
       return [...store.loaderModels.values()]
-        .filter((m) => m.game === game && m.retiredAt === null)
+        .filter((m) => m.retiredAt === null)
         .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
         .map(clone);
     },

@@ -65,7 +65,6 @@ describe('loader.service handshake (memory repository)', () => {
       ...SESSION,
       action: 'AUTHENTICATED',
       tier: 'ENGINE',
-      model: null,
       expiresAt: bound.expiresAt,
     });
   });
@@ -158,7 +157,7 @@ describe('loader.service handshake (memory repository)', () => {
 
     const result = await loader.handshake(license.key, HWID_B);
 
-    expect(result).toEqual({ action: 'BOUND', tier: 'ENGINE', model: null, expiresAt, ...SESSION });
+    expect(result).toEqual({ action: 'BOUND', tier: 'ENGINE', expiresAt, ...SESSION });
     expect(store.licenses.get(license.id)?.activatedAt).toEqual(activatedAt);
   });
 
@@ -184,7 +183,6 @@ describe('loader.service handshake — lost bind race (stub repository)', () => 
     hwid: null,
     status: 'UNACTIVATED',
     tier: 'ENGINE',
-    model: null,
     expiresAt: null,
   };
 
@@ -215,7 +213,6 @@ describe('loader.service handshake — lost bind race (stub repository)', () => 
       ...SESSION,
       action: 'AUTHENTICATED',
       tier: 'ENGINE',
-      model: null,
       expiresAt: future,
     });
   });

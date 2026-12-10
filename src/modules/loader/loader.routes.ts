@@ -48,7 +48,6 @@ export function loaderRoutes(loader: LoaderService): FastifyPluginAsync {
         status: 'OK',
         action: result.action,
         tier: result.tier,
-        model: result.model,
         expires_at: result.expiresAt?.toISOString() ?? null,
         session_token: result.sessionToken,
         heartbeat_sec: result.heartbeatSec,

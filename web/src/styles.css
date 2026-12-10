@@ -1118,9 +1118,15 @@ button.link.danger {
   }
 }
 
-/* three model placeholders in one row, even in a narrow plan card */
+/* three model placeholders in one row, even in a narrow plan card; all included, nothing to pick */
 .service-grid.models {
   grid-template-columns: repeat(3, 1fr);
+  padding: 0;
+  list-style: none;
+}
+
+.service-grid.models .service-tile {
+  cursor: default;
 }
 
 /* --- admin page ---------------------------------------------------------------------------- */

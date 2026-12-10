@@ -20,7 +20,6 @@ interface SessionJoinRow extends LoaderSession {
   licHwid: string | null;
   licStatus: LoaderLicense['status'];
   licTier: LoaderLicense['tier'];
-  licModel: LoaderLicense['model'];
   licExpiresAt: Date | null;
 }
 
@@ -29,7 +28,7 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
     async findByKey(key) {
       // Served by the unique index licenses_key_key: one index lookup, no joins (SLA path).
       const [row] = await sql<LoaderLicense[]>`
-        SELECT id, key, hwid, status, tier, model, expires_at FROM licenses WHERE key = ${key}`;
+        SELECT id, key, hwid, status, tier, expires_at FROM licenses WHERE key = ${key}`;
       return row ?? null;
     },
 
@@ -45,7 +44,7 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
               activated_at = COALESCE(activated_at, ${now}),
               expires_at = COALESCE(expires_at, ${now}::timestamptz + make_interval(days => duration_days))
           WHERE key = ${key} AND hwid IS NULL AND status <> 'BANNED'
-          RETURNING id, key, hwid, status, tier, model, expires_at`;
+          RETURNING id, key, hwid, status, tier, expires_at`;
         return row ?? null;
       });
     },
@@ -70,7 +69,7 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
         SELECT s.token_hash, s.license_id, s.hwid, s.created_at, s.last_seen_at, s.ended_at,
                s.end_reason,
                l.key AS lic_key, l.hwid AS lic_hwid, l.status AS lic_status, l.tier AS lic_tier,
-               l.model AS lic_model, l.expires_at AS lic_expires_at
+               l.expires_at AS lic_expires_at
         FROM loader_sessions s JOIN licenses l ON l.id = s.license_id
         WHERE s.token_hash = ${tokenHash}`;
       if (!row) return null;
@@ -90,7 +89,6 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
           hwid: row.licHwid,
           status: row.licStatus,
           tier: row.licTier,
-          model: row.licModel,
           expiresAt: row.licExpiresAt,
         },
       };
@@ -143,10 +141,10 @@ export function createPostgresLoaderRepository(sql: Db): LoaderRepository {
       );
     },
 
-    async currentModels(game) {
+    async currentModels() {
       return sql<LoaderModel[]>`
         SELECT ${MODEL_COLUMNS(sql)} FROM loader_models
-        WHERE game = ${game} AND retired_at IS NULL ORDER BY created_at, key_id`;
+        WHERE retired_at IS NULL ORDER BY created_at, key_id`;
     },
 
     async findModel(keyId) {

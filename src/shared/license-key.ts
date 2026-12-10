@@ -11,8 +11,9 @@ export const KEY_PREFIX: Readonly<Record<LicenseTier, string>> = {
 };
 
 /**
- * Ready models a Ready Engine purchase includes one of. A key bought with a model is prefixed
- * with its code instead of RE, so the buyer sees which model the key brings.
+ * Games with a ready model. Until 2026-12-10 a Ready Engine key brought one of them and was
+ * prefixed with its code (OW-/RW-/AL-); now a Ready Engine key opens every ready model and is RE-.
+ * The old prefixes stay valid for the keys already issued.
  */
 export const READY_MODELS: readonly ReadyModel[] = ['OW', 'RW', 'AL'];
 
@@ -29,12 +30,12 @@ export const LICENSE_KEY_PATTERN = new RegExp(
 );
 
 /**
- * <PREFIX>-XXXX-XXXX-XXXX, 48 random bits; the prefix is the ready model's code when there is one,
- * otherwise the product's. Collisions are handled by the repository (retry on unique violation).
+ * <PREFIX>-XXXX-XXXX-XXXX, 48 random bits; the prefix is the product's.
+ * Collisions are handled by the repository (retry on unique violation).
  */
-export function generateLicenseKey(tier: LicenseTier, model: ReadyModel | null = null): string {
+export function generateLicenseKey(tier: LicenseTier): string {
   const hex = randomBytes(6).toString('hex').toUpperCase();
-  return `${model ?? KEY_PREFIX[tier]}-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+  return `${KEY_PREFIX[tier]}-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
 }
 
 export function isExpired(expiresAt: Date | null, now: Date = new Date()): boolean {

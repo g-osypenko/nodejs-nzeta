@@ -3,7 +3,7 @@ import type { Readable } from 'node:stream';
 import { AppError, notFound } from '../../shared/errors.js';
 import { isExpired } from '../../shared/license-key.js';
 import { logger } from '../../shared/logger.js';
-import type { LicenseTier, ReadyModel } from '../../shared/db/rows.js';
+import type { LicenseTier } from '../../shared/db/rows.js';
 import { BlobMismatchError, type BlobStore } from './loader.blobs.js';
 import type {
   LoaderCuda,
@@ -35,8 +35,6 @@ export interface HandshakeResult {
   action: 'BOUND' | 'AUTHENTICATED';
   /** The product the key unlocks: the loader enables features by it. */
   tier: LicenseTier;
-  /** Ready model the loader downloads after the key is entered; `null` = none. */
-  model: ReadyModel | null;
   expiresAt: Date | null;
   /** Bearer token of every later loader / program request; only its sha256 is stored. */
   sessionToken: string;
@@ -178,8 +176,8 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
     return selfCache.value;
   };
 
-  const readyModelOf = (license: LoaderLicense): ReadyModel | null =>
-    license.tier === 'READY_ENGINE' ? license.model : null;
+  /** A Ready Engine key opens every ready model of every game (owner, 2026-12-10); Engine none. */
+  const opensModels = (license: LoaderLicense): boolean => license.tier === 'READY_ENGINE';
 
   const openSession = async (
     license: LoaderLicense,
@@ -234,7 +232,6 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
           return {
             action: 'BOUND',
             tier: bound.tier,
-            model: bound.model,
             expiresAt: bound.expiresAt,
             ...(await openSession(bound, hwid, now)),
           };
@@ -252,7 +249,6 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
       return {
         action: 'AUTHENTICATED',
         tier: license.tier,
-        model: license.model,
         expiresAt: license.expiresAt,
         ...(await openSession(license, hwid, now)),
       };
@@ -330,9 +326,8 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
         }
         files.push({ ...builder, kind: 'builder' });
       }
-      const game = readyModelOf(license);
-      if (game) {
-        for (const m of await repo.currentModels(game)) {
+      if (opensModels(license)) {
+        for (const m of await repo.currentModels()) {
           files.push({
             path: m.path,
             size: m.size,
@@ -356,9 +351,8 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
       let allowed = false;
       const release = await repo.currentRelease();
       if (release && currentReleaseBlobs(release).has(sha256)) allowed = true;
-      const game = readyModelOf(license);
-      if (!allowed && game) {
-        allowed = (await repo.currentModels(game)).some((m) => m.sha256 === sha256);
+      if (!allowed && opensModels(license)) {
+        allowed = (await repo.currentModels()).some((m) => m.sha256 === sha256);
       }
       if (!allowed) throw notFound('File');
       const store = blobs();
@@ -375,12 +369,11 @@ export function createLoaderService(deps: LoaderDeps): LoaderService {
       const { license } = await service.authenticate(token);
       if (modelsSecret === null)
         throw new AppError('LOADER_UNAVAILABLE', 'Model keys are not configured');
-      const game = readyModelOf(license);
       const keys: Record<string, string> = {};
       for (const keyId of keyIds) {
         const model = await repo.findModel(keyId);
-        // A retired model of the same game still opens: the user may not have updated yet.
-        if (!model || game === null || model.game !== game) throw notFound('Model');
+        // A retired model still opens: the user may not have updated yet.
+        if (!model || !opensModels(license)) throw notFound('Model');
         keys[keyId] = modelContentKey(modelsSecret, keyId);
       }
       return keys;

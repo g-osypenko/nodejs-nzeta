@@ -105,7 +105,7 @@ describe('loader distribution API', () => {
     });
 
   const license = (patch: Partial<LicenseRow> = {}): LicenseRow =>
-    seedLicense(store, { tier: 'READY_ENGINE', model: 'RW', ...patch });
+    seedLicense(store, { tier: 'READY_ENGINE', ...patch });
 
   const handshake = async (
     key: string,
@@ -207,14 +207,13 @@ describe('loader distribution API', () => {
         status: 'OK',
         action: 'BOUND',
         tier: 'READY_ENGINE',
-        model: 'RW',
         heartbeat_sec: 30,
         session_timeout_sec: 90,
       });
       expect(res.json<{ session_token: string }>().session_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     });
 
-    it('manifest for an NVIDIA card: the variant, the builder of its sm, the key’s model', async () => {
+    it('manifest for an NVIDIA card: the variant, the builder of its sm, every ready model', async () => {
       const token = await tokenOf(license().key);
       const res = await call('GET', '/loader/manifest?variant=nvidia&sm=86', { token });
       expect(res.statusCode).toBe(200);
@@ -226,11 +225,12 @@ describe('loader distribution API', () => {
         ['tensorrt_libs/nvinfer_11.dll', 'runtime'],
         ['tensorrt_libs/nvinfer_builder_resource_sm86_11.dll', 'builder'],
         ['models/RW_4K_576x768_v1.nze', 'model'],
+        ['models/AL_4K_576x768_v1.nze', 'model'],
       ]);
     });
 
     it('manifest without NVIDIA: generic files, no CUDA; an Engine key gets no model', async () => {
-      const token = await tokenOf(license({ tier: 'ENGINE', model: null }).key);
+      const token = await tokenOf(license({ tier: 'ENGINE' }).key);
       const body = (await call('GET', '/loader/manifest?variant=generic', { token })).json<{
         cuda: unknown;
         files: { path: string }[];
@@ -274,12 +274,13 @@ describe('loader distribution API', () => {
       expect(past.statusCode).toBe(416);
     });
 
-    it('another game’s model, or any file outside the release, is not found', async () => {
+    it('every game’s model downloads with a Ready Engine key; an Engine key or a file outside the release is not found', async () => {
       const token = await tokenOf(license().key);
-      expect((await call('GET', `/loader/blobs/${RW_MODEL.sha256}`, { token })).statusCode).toBe(
-        200,
-      );
-      expect(code(await call('GET', `/loader/blobs/${AL_MODEL.sha256}`, { token }))).toBe(
+      for (const m of [RW_MODEL, AL_MODEL]) {
+        expect((await call('GET', `/loader/blobs/${m.sha256}`, { token })).statusCode).toBe(200);
+      }
+      const engine = await tokenOf(license({ tier: 'ENGINE' }).key);
+      expect(code(await call('GET', `/loader/blobs/${RW_MODEL.sha256}`, { token: engine }))).toBe(
         'NOT_FOUND',
       );
       expect(code(await call('GET', `/loader/blobs/${'a'.repeat(64)}`, { token }))).toBe(
@@ -287,7 +288,7 @@ describe('loader distribution API', () => {
       );
     });
 
-    it('model keys: HMAC of the server secret, only for the key’s own game', async () => {
+    it('model keys: HMAC of the server secret, every game for Ready Engine, none for Engine', async () => {
       const token = await tokenOf(license().key);
       const res = await call('POST', '/loader/keys', {
         token,
@@ -300,12 +301,15 @@ describe('loader distribution API', () => {
             .digest('hex'),
         },
       });
-      const foreign = await call('POST', '/loader/keys', {
+      const al = await call('POST', '/loader/keys', {
         token,
         body: { models: ['AL_4K_576x768_v1'] },
       });
-      expect(code(foreign)).toBe('NOT_FOUND');
-      const engine = await tokenOf(license({ tier: 'ENGINE', model: null }).key);
+      expect(al.statusCode).toBe(200);
+      expect(
+        code(await call('POST', '/loader/keys', { token, body: { models: ['NO_SUCH_MODEL'] } })),
+      ).toBe('NOT_FOUND');
+      const engine = await tokenOf(license({ tier: 'ENGINE' }).key);
       expect(
         code(
           await call('POST', '/loader/keys', {
@@ -324,7 +328,11 @@ describe('loader distribution API', () => {
       const files = (await call('GET', '/loader/manifest?variant=generic', { token })).json<{
         files: { path: string }[];
       }>().files;
-      expect(files.map((f) => f.path)).toEqual(['NeuralZeta.exe', 'models/RW_4K_576x768_v2.nze']);
+      expect(files.map((f) => f.path)).toEqual([
+        'NeuralZeta.exe',
+        'models/AL_4K_576x768_v1.nze',
+        'models/RW_4K_576x768_v2.nze',
+      ]);
       const old = await call('POST', '/loader/keys', {
         token,
         body: { models: ['RW_4K_576x768_v1'] },

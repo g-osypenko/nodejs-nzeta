@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import type { LicenseRow, OrderRow, PlanRow, ReadyModel } from '../../shared/db/rows.js';
-import { isExpired, READY_MODELS } from '../../shared/license-key.js';
+import type { LicenseRow, OrderRow, PlanRow } from '../../shared/db/rows.js';
+import { isExpired } from '../../shared/license-key.js';
 import type {
   AdminOrderRow,
   ExtraPayment,
@@ -13,8 +13,6 @@ export const IdParams = z.object({ id: z.uuid() });
 
 export const CreateOrderBody = z.object({
   planId: z.string().min(1).max(64),
-  /** Ready model for a Ready Engine plan (required there, refused for Engine). */
-  model: z.enum(READY_MODELS as [ReadyModel, ...ReadyModel[]]).optional(),
 });
 
 /** Client-generated key that makes POST /orders safe to retry. */
@@ -225,11 +223,6 @@ export const IssueLicenseBody = z.object({
   durationDays: z.number().int().min(1).max(3650),
   userId: z.uuid().nullable().default(null),
   tier: z.enum(['ENGINE', 'READY_ENGINE']).default('ENGINE'),
-  /** Ready Engine only: the ready model the key brings (prefix OW-/RW-/AL-). */
-  model: z
-    .enum(READY_MODELS as [ReadyModel, ...ReadyModel[]])
-    .nullable()
-    .default(null),
 });
 
 /** POST /admin/licenses/batch: keys without an owner, up to 100 at once. */

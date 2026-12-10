@@ -36,7 +36,6 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       amountCents: 999,
       idempotencyKey: key,
       processId: randomUUID(),
-      model: planId.startsWith('ready') ? 'OW' : null,
     });
 
   async function codeOf(p: Promise<unknown>): Promise<string | null> {
@@ -137,7 +136,7 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       result: 'SUCCEEDED',
       generateKey: generateLicenseKey,
     });
-    expect(outcome.kind === 'PAID' && outcome.licenseKey).toMatch(/^OW-/);
+    expect(outcome.kind === 'PAID' && outcome.licenseKey).toMatch(/^RE-/);
     const [row] = await sql<{ tier: string; durationDays: number }[]>`
       SELECT tier, duration_days FROM licenses WHERE order_id = ${order.id}`;
     expect(row).toEqual({ tier: 'READY_ENGINE', durationDays: 90 });
@@ -148,7 +147,6 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       await repo.issueLicense({
         userId: null,
         tier: 'ENGINE',
-        model: null,
         durationDays: 1,
         generateKey: generateLicenseKey,
       })
@@ -172,7 +170,6 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       await repo.issueLicense({
         userId: null,
         tier: 'ENGINE',
-        model: null,
         durationDays: 1,
         generateKey: generateLicenseKey,
       })
@@ -209,7 +206,6 @@ describe('postgres licenses repository (transactions, idempotency, N+1)', () => 
       await repo.issueLicense({
         userId: user.id,
         tier: 'ENGINE',
-        model: null,
         durationDays: 1,
         generateKey: generateLicenseKey,
       });

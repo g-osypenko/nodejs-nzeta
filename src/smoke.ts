@@ -159,7 +159,7 @@ async function scenario(app: App, outbox: readonly SentMail[]): Promise<void> {
   );
   res = await call('POST', '/api/v1/orders', {
     token,
-    body: { planId: 'ready-quarterly', model: 'RW' },
+    body: { planId: 'ready-quarterly' },
     headers: idem,
   });
   check(errorCode(res) === 'IDEMPOTENCY_CONFLICT', 'same key, other plan → 409', res);

@@ -9,7 +9,6 @@ import type {
   NewLoaderModel,
   LoaderSelf,
   NewLoaderSelf,
-  ReadyModel,
 } from '../../shared/db/rows.js';
 
 export type {
@@ -34,7 +33,6 @@ export interface LoaderLicense {
   hwid: string | null;
   status: LicenseStatus;
   tier: LicenseTier;
-  model: ReadyModel | null;
   expiresAt: Date | null;
 }
 
@@ -70,8 +68,8 @@ export interface LoaderRepository {
   /** Rollback: makes an earlier release current again; `false` if there is no such release. */
   setCurrentRelease(release: string): Promise<boolean>;
 
-  /** Models of the game that are handed out now (not retired), oldest first. */
-  currentModels(game: ReadyModel): Promise<LoaderModel[]>;
+  /** Models handed out now (not retired), every game, oldest first. */
+  currentModels(): Promise<LoaderModel[]>;
   findModel(keyId: string): Promise<LoaderModel | null>;
   /**
    * Stores the model (replacing one with the same key_id); with `retireOthers`, the game's other

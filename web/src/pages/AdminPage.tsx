@@ -12,7 +12,6 @@ import {
 import { useAuth } from '../auth';
 import { CopyButton } from '../CopyButton';
 import { useI18n } from '../i18n';
-import { READY_MODELS } from '../models';
 
 /**
  * Admin page (role ADMIN; the server checks every call): find an order for support, manage keys,
@@ -478,7 +477,6 @@ function IssueTab(): ReactElement {
   // undefined = not chosen yet, null = a key without an owner.
   const [owner, setOwner] = useState<AdminUser | null | undefined>(undefined);
   const [tier, setTier] = useState<Tier>('ENGINE');
-  const [model, setModel] = useState<string>('');
   const [days, setDays] = useState('30');
   // Without an owner several keys can be issued at once (giveaways, resellers).
   const [count, setCount] = useState('1');
@@ -501,11 +499,8 @@ function IssueTab(): ReactElement {
     if (owner === undefined) return;
     setBusy(true);
     setError(null);
-    const common = {
-      tier,
-      model: tier === 'READY_ENGINE' && model !== '' ? model : null,
-      durationDays: Number(days),
-    };
+    // A Ready Engine key opens every ready model (2026-12-10): nothing more to choose.
+    const common = { tier, durationDays: Number(days) };
     try {
       const keys =
         owner === null
@@ -569,20 +564,6 @@ function IssueTab(): ReactElement {
           <option value="ENGINE">{t.plans.tiers.ENGINE}</option>
           <option value="READY_ENGINE">{t.plans.tiers.READY_ENGINE}</option>
         </select>
-        {tier === 'READY_ENGINE' && (
-          <select
-            value={model}
-            aria-label={t.admin.model}
-            onChange={(e) => setModel(e.target.value)}
-          >
-            <option value="">{t.admin.noModel}</option>
-            {READY_MODELS.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.id}
-              </option>
-            ))}
-          </select>
-        )}
         <label className="admin-inline">
           {t.admin.days}
           <input

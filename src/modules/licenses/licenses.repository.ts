@@ -7,7 +7,6 @@ import type {
   LicenseRow,
   LicenseStatus,
   LicenseTier,
-  ReadyModel,
   OrderRow,
   PaymentResult,
   PlanRow,
@@ -19,7 +18,6 @@ export interface NewOrder {
   amountCents: number;
   idempotencyKey: string;
   processId: string;
-  model: ReadyModel | null;
 }
 
 export interface OrderWithLicense extends OrderRow {
@@ -31,7 +29,7 @@ export interface PaymentInput {
   orderId: string;
   result: PaymentResult;
   /** The license gets the tier of the ordered plan; the key prefix follows it. */
-  generateKey: (tier: LicenseTier, model: ReadyModel | null) => string;
+  generateKey: (tier: LicenseTier) => string;
 }
 
 export type PaymentOutcome =
@@ -69,19 +67,16 @@ export interface LicenseWithOwner extends LicenseRow {
 export interface NewLicense {
   userId: string | null;
   tier: LicenseTier;
-  /** Ready model of a Ready Engine key (prefixes it); `null` keeps the RE- prefix. */
-  model: ReadyModel | null;
   durationDays: number;
-  generateKey: (tier: LicenseTier, model: ReadyModel | null) => string;
+  generateKey: (tier: LicenseTier) => string;
 }
 
-/** A batch of keys without an owner (giveaways, resellers): same product, model and term. */
+/** A batch of keys without an owner (giveaways, resellers): same product and term. */
 export interface NewLicenseBatch {
   count: number;
   tier: LicenseTier;
-  model: ReadyModel | null;
   durationDays: number;
-  generateKey: (tier: LicenseTier, model: ReadyModel | null) => string;
+  generateKey: (tier: LicenseTier) => string;
 }
 
 export interface NewCryptoInvoice {
@@ -237,7 +232,7 @@ export interface CryptoReceiptInput {
   valueCoin: string;
   /** The order is paid once the receipts of the invoice add up to amountDue × minPaidRatio. */
   minPaidRatio: number;
-  generateKey: (tier: LicenseTier, model: ReadyModel | null) => string;
+  generateKey: (tier: LicenseTier) => string;
 }
 
 export type CryptoReceiptOutcome =

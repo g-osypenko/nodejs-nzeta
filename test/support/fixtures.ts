@@ -34,7 +34,7 @@ export function seedUser(store: MemoryStore, patch: Partial<UserRow> = {}): User
 export function seedLicense(store: MemoryStore, patch: Partial<LicenseRow> = {}): LicenseRow {
   const row: LicenseRow = {
     id: randomUUID(),
-    key: generateLicenseKey(patch.tier ?? 'ENGINE', patch.model ?? null),
+    key: generateLicenseKey(patch.tier ?? 'ENGINE'),
     hwid: null,
     status: 'UNACTIVATED',
     userId: null,

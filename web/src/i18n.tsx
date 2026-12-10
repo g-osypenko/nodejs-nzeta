@@ -69,8 +69,8 @@ const uk = {
     buy: 'Купити',
     buying: 'Створюємо замовлення…',
     readyIncludes:
-      'З Ready Engine ви отримуєте 1 готову кастомну модель і можливість завантажувати власні.',
-    pickModel: 'Оберіть 1 модель, яка ввійде в покупку:',
+      'З Ready Engine ви отримуєте всі наші готові кастомні моделі і можливість завантажувати власні.',
+    allModels: 'Входять усі готові моделі, лоадер завантажить їх сам:',
     modelSoon: 'скоро',
     engineOnly:
       'Ви купуєте лише Engine, без готових кастомних моделей: свої моделі доведеться принести самостійно.',
@@ -137,7 +137,6 @@ const uk = {
     keysCount: (n: number): string => `ключів: ${n}`,
     chooseOwnerFirst: 'Спершу оберіть, кому видати ключ.',
     model: 'Модель',
-    noModel: 'без моделі (RE-)',
     days: 'Днів від активації',
     issue: 'Видати ключ',
     issueMany: (n: number): string => `Видати ключів: ${n}`,
@@ -367,8 +366,8 @@ const en: Messages = {
     buy: 'Buy',
     buying: 'Creating the order…',
     readyIncludes:
-      'With Ready Engine you get 1 ready custom model and the ability to upload your own.',
-    pickModel: 'Select 1 model to be included:',
+      'With Ready Engine you get all our ready custom models and the ability to upload your own.',
+    allModels: 'All ready models are included; the loader downloads them itself:',
     modelSoon: 'coming soon',
     engineOnly:
       "You are buying Engine only, without any ready custom models: you'll have to bring your own.",
@@ -435,7 +434,6 @@ const en: Messages = {
     keysCount: (n) => `keys: ${n}`,
     chooseOwnerFirst: 'Choose who gets the key first.',
     model: 'Model',
-    noModel: 'no model (RE-)',
     days: 'Days from activation',
     issue: 'Issue the key',
     issueMany: (n) => `Issue ${n} keys`,

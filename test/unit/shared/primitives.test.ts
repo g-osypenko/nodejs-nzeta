@@ -23,12 +23,10 @@ describe('license key', () => {
     },
   );
 
-  it.each(['OW', 'RW', 'AL'] as const)(
-    'a Ready Engine key bought with the %s model carries its code as the prefix',
+  it.each(['OW', 'RW', 'AL'])(
+    'a Ready Engine key issued before 2026-12-10 with the %s prefix is still a valid key',
     (model) => {
-      const key = generateLicenseKey('READY_ENGINE', model);
-      expect(key).toMatch(new RegExp(`^${model}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$`));
-      expect(key).toMatch(LICENSE_KEY_PATTERN);
+      expect(`${model}-1A2B-3C4D-5E6F`).toMatch(LICENSE_KEY_PATTERN);
     },
   );
 

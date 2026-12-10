@@ -52,15 +52,13 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       hwid: null,
       status: 'UNACTIVATED',
       tier: 'ENGINE',
-      model: null,
       expiresAt: null,
     });
     const ready = await insertLicense({
-      key: generateLicenseKey('READY_ENGINE', 'RW'),
+      key: generateLicenseKey('READY_ENGINE'),
       tier: 'READY_ENGINE',
-      model: 'RW',
     });
-    expect(await repo.findByKey(ready.key)).toMatchObject({ tier: 'READY_ENGINE', model: 'RW' });
+    expect(await repo.findByKey(ready.key)).toMatchObject({ tier: 'READY_ENGINE' });
     expect(await repo.findByKey('APP-0000-0000-0000')).toBeNull();
   });
 
@@ -73,7 +71,6 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       hwid: 'HWID-PG-0001',
       status: 'ACTIVE',
       tier: 'ENGINE',
-      model: null,
       expiresAt: new Date(now.getTime() + 7 * DAY_MS),
     });
     const [row] = await sql<LicenseRow[]>`SELECT * FROM licenses WHERE id = ${license.id}`;
@@ -161,12 +158,12 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       await repo.publishModel(model('RW_v1', 10), true, now);
       await repo.publishModel({ ...model('AL_v1', 11), game: 'AL' }, true, now);
       await repo.publishModel(model('RW_v2', 12), true, now);
-      expect((await repo.currentModels('RW')).map((m) => m.keyId)).toEqual(['RW_v2']);
-      expect((await repo.currentModels('AL')).map((m) => m.keyId)).toEqual(['AL_v1']);
+      // Every game's current model, oldest first.
+      expect((await repo.currentModels()).map((m) => m.keyId)).toEqual(['AL_v1', 'RW_v2']);
       expect(await repo.findModel('RW_v1')).toMatchObject({ retiredAt: now, size: file(10).size });
       expect(await repo.retireModel('RW_v2', now)).toBe(true);
       expect(await repo.retireModel('RW_v2', now)).toBe(false);
-      expect(await repo.currentModels('RW')).toEqual([]);
+      expect((await repo.currentModels()).map((m) => m.keyId)).toEqual(['AL_v1']);
     });
 
     it('loader self: the last published is current', async () => {
