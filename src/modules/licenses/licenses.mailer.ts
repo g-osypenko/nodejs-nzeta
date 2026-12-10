@@ -64,15 +64,11 @@ const PRODUCT_EN: Record<LicenseTier, string> = {
   ENGINE: 'Engine (your own models)',
   READY_ENGINE: 'Ready Engine (every ready model)',
 };
-const PRODUCT_UK: Record<LicenseTier, string> = {
-  ENGINE: 'Engine (власні моделі)',
-  READY_ENGINE: 'Ready Engine (усі готові моделі)',
-};
 
 /** "2026-12-07 12:00 UTC": buyers are everywhere, the letter does not guess a time zone. */
 const utc = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
-/** Plain-text letter, English then Ukrainian (the site's two languages). */
+/** Plain-text letter in English (owner 2026-12-10: Gmail translates it for the reader). */
 export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): PurchaseLetter {
   const r = receipt;
   const licensesUrl = `${links.appBaseUrl}/licenses`;
@@ -82,15 +78,10 @@ export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): 
     ? `${r.crypto.received} ${tokenOf(r.crypto.method)}, ${NETWORKS[r.crypto.method] ?? r.crypto.method}`
     : `$${centsToDecimal(r.priceCents)}`;
   const paidEn = card ? `$${r.crypto?.amountDue ?? ''} by card` : paidCrypto;
-  const paidUk = card ? `$${r.crypto?.amountDue ?? ''} карткою` : paidCrypto;
   const termEn =
     r.durationDays === null
       ? 'lifetime'
       : `${r.durationDays} days, counted from the first activation in the loader`;
-  const termUk =
-    r.durationDays === null
-      ? 'безстроково'
-      : `${r.durationDays} днів, відлік від першої активації в лоадері`;
   const text = [
     'Thank you for your purchase!',
     '',
@@ -106,27 +97,11 @@ export function purchaseLetter(receipt: PurchaseReceipt, links: PurchaseLinks): 
     `Your keys are always on the site: ${licensesUrl}`,
     `Support: ${links.supportUrl}`,
     '',
-    '---',
-    '',
-    'Дякуємо за покупку!',
-    '',
-    `Ключ ліцензії: ${r.licenseKey}`,
-    `Куплено на пошту: ${r.email}`,
-    `Тариф: ${r.planName} (${termUk})`,
-    `Оплачено: ${paidUk}, ${utc(r.paidAt)}`,
-    `Замовлення: ${r.orderId}`,
-    '',
-    `1. Завантажте лоадер: ${loaderUrl(links)}`,
-    '2. Запустіть NeuralZeta_Loader.exe і введіть ключ: він встановить і запустить програму.',
-    '',
-    `Ваші ключі завжди є на сайті: ${licensesUrl}`,
-    `Підтримка: ${links.supportUrl}`,
-    '',
   ].join('\n');
-  return { to: r.email, subject: 'nzeta: your license key / ваш ключ ліцензії', text, receipt };
+  return { to: r.email, subject: 'nzeta: your license key', text, receipt };
 }
 
-/** Plain-text letter for a key the admin issued, English then Ukrainian. */
+/** Plain-text letter for a key the admin issued, in English. */
 export function issuedKeyLetter(key: IssuedKey, links: PurchaseLinks): IssuedKeyLetter {
   const k = key;
   const text = [
@@ -142,22 +117,8 @@ export function issuedKeyLetter(key: IssuedKey, links: PurchaseLinks): IssuedKey
     `Your keys are always on the site: ${links.appBaseUrl}/licenses`,
     `Support: ${links.supportUrl}`,
     '',
-    '---',
-    '',
-    'Вам видано ключ ліцензії.',
-    '',
-    `Ключ ліцензії: ${k.licenseKey}`,
-    `Продукт: ${PRODUCT_UK[k.tier]}`,
-    `Строк: ${k.durationDays} днів, відлік від першої активації в лоадері`,
-    '',
-    `1. Завантажте лоадер: ${loaderUrl(links)}`,
-    '2. Запустіть NeuralZeta_Loader.exe і введіть ключ: він встановить і запустить програму.',
-    '',
-    `Ваші ключі завжди є на сайті: ${links.appBaseUrl}/licenses`,
-    `Підтримка: ${links.supportUrl}`,
-    '',
   ].join('\n');
-  return { to: k.email, subject: 'nzeta: your license key / ваш ключ ліцензії', text, key };
+  return { to: k.email, subject: 'nzeta: your license key', text, key };
 }
 
 /** Production: the letter goes out through the mail transport (Brevo). */

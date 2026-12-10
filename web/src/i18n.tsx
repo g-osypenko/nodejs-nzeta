@@ -175,8 +175,11 @@ const uk = {
     noToken: 'У посиланні немає коду входу. Відкрийте посилання з листа ще раз.',
     newCode: 'Отримати новий код',
   },
+  download: 'Завантажити лоадер',
   licenses: {
     title: 'Мої ліцензії',
+    downloadHint:
+      'Запустіть NeuralZeta_Loader.exe і введіть ключ: він встановить і запустить програму.',
     empty: 'Ліцензій ще немає —',
     choosePlan: 'оберіть тариф',
     key: 'Ключ',
@@ -470,8 +473,11 @@ const en: Messages = {
     noToken: 'The link has no sign-in code. Open the link from the email again.',
     newCode: 'Get a new code',
   },
+  download: 'Download the loader',
   licenses: {
     title: 'My licenses',
+    downloadHint:
+      'Run NeuralZeta_Loader.exe and enter the key: it installs and starts the program.',
     empty: 'No licenses yet —',
     choosePlan: 'choose a plan',
     key: 'Key',

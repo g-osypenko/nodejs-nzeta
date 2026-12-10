@@ -110,9 +110,15 @@ export function PlansPage(): ReactElement {
       <section className="hero">
         <h1 className="hero-title">{t.hero.title}</h1>
         <p className="lead">{t.hero.lead}</p>
-        <a href="#plans" className="button">
-          {t.hero.cta}
-        </a>
+        <div className="hero-actions">
+          <a href="#plans" className="button">
+            {t.hero.cta}
+          </a>
+          {/* GET /download → the current loader build (the same link as in the letters) */}
+          <a href="/download" className="button secondary" download>
+            {t.download}
+          </a>
+        </div>
         <span className="scroll-cue" aria-hidden="true">
           {t.hero.scroll}
         </span>

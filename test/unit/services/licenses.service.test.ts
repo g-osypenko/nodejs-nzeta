@@ -656,7 +656,6 @@ describe('licenses.service', () => {
           received: '9.368',
         });
         expect(letter?.text).toContain('Paid: $11.71 by card');
-        expect(letter?.text).toContain('Оплачено: $11.71 карткою');
       });
 
       it('guards: unknown service or one below its minimum, someone else, anonymous, already paid', async () => {
@@ -721,8 +720,6 @@ describe('licenses.service', () => {
         for (const line of [
           `License key: ${key}`,
           `Bought for: ${email}`,
-          `Ключ ліцензії: ${key}`,
-          `Куплено на пошту: ${email}`,
           'Paid: 16.18 USDT, TRON (TRC-20)',
           'https://shop.test/licenses',
           'https://discord.gg/support',

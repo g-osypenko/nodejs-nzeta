@@ -59,6 +59,12 @@ export function LicensesPage(): ReactElement {
   return (
     <section>
       <h1>{t.licenses.title}</h1>
+      <p>
+        <a href="/download" className="button" download>
+          {t.download}
+        </a>{' '}
+        <span className="muted">{t.licenses.downloadHint}</span>
+      </p>
       {error && <p className="error">{error}</p>}
       {licenses === null && !error && <p className="muted">{t.loading}</p>}
       {licenses && <LicensesTable licenses={licenses} />}

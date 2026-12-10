@@ -118,10 +118,9 @@ describe('sign-in letter', () => {
     expect(letter.to).toBe('a@test.local');
     expect(letter.subject).toMatch(/^123456 /);
     expect(letter.text).toContain('Your sign-in code: 123 456');
-    expect(letter.text).toContain('Ваш код для входу: 123 456');
     expect(letter.text).toContain('https://neuzeta.com/login/verify#token=tok%2Fen');
     expect(letter.text).toContain('work for 10 minutes');
-    expect(letter.text).toContain('діють 10 хв');
+    expect(letter.text).not.toMatch(/[\u0400-\u04ff]/); // English only: Gmail translates
   });
 });
 
