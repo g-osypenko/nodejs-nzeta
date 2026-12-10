@@ -253,6 +253,19 @@ a {
   animation: rise 0.9s 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
+.trial-note {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--accent);
+  border-radius: 12px;
+  background: var(--accent-soft);
+}
+
+.trial-note a {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .hero-actions {
   display: flex;
   flex-wrap: wrap;

@@ -47,6 +47,9 @@ const uk = {
   plans: {
     title: 'Тарифи',
     lead: 'Ліцензія прив’язується до пристрою (HWID) під час першого запуску. Строк іде від активації, а не від покупки.',
+    trialBefore: 'Хочете спершу спробувати?',
+    trialLink: 'Відкрийте тікет у нашому Discord',
+    trialAfter: '— і отримаєте безкоштовний ключ Ready Engine на 1 день.',
     names: {
       'engine-monthly': 'Engine · місяць',
       'engine-quarterly': 'Engine · квартал',
@@ -345,6 +348,9 @@ const en: Messages = {
   plans: {
     title: 'Plans',
     lead: 'A license binds to your device (HWID) on first launch. The term starts at activation, not at purchase.',
+    trialBefore: 'Want to try it first?',
+    trialLink: 'Open a ticket on our Discord',
+    trialAfter: 'and get a free 1-day Ready Engine key.',
     names: {
       'engine-monthly': 'Engine · month',
       'engine-quarterly': 'Engine · quarter',
