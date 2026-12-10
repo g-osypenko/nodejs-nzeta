@@ -29,16 +29,15 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       hwid: null,
       status: 'UNACTIVATED',
       tier: 'ENGINE',
-      model: null,
       durationDays: 30,
       activatedAt: null,
       expiresAt: null,
       ...patch,
     };
     const [inserted] = await sql<LicenseRow[]>`
-      INSERT INTO licenses (key, hwid, status, tier, model, duration_days, activated_at, expires_at)
-      VALUES (${row.key}, ${row.hwid}, ${row.status}, ${row.tier}, ${row.model},
-              ${row.durationDays}, ${row.activatedAt}, ${row.expiresAt})
+      INSERT INTO licenses (key, hwid, status, tier, duration_days, activated_at, expires_at)
+      VALUES (${row.key}, ${row.hwid}, ${row.status}, ${row.tier}, ${row.durationDays},
+              ${row.activatedAt}, ${row.expiresAt})
       RETURNING *`;
     if (!inserted) throw new Error('insert failed');
     return inserted;
@@ -164,6 +163,13 @@ describe('postgres loader repository (real Postgres via Testcontainers)', () => 
       expect(await repo.retireModel('RW_v2', now)).toBe(true);
       expect(await repo.retireModel('RW_v2', now)).toBe(false);
       expect((await repo.currentModels()).map((m) => m.keyId)).toEqual(['AL_v1']);
+
+      // migrations/009: any game code of 2-8 capitals or digits, checked by the database too.
+      await repo.publishModel({ ...model('CD_v1', 13), game: 'CD' }, true, now);
+      expect(await repo.findModel('CD_v1')).toMatchObject({ game: 'CD' });
+      await expect(
+        repo.publishModel({ ...model('bad_v1', 14), game: 'cd' }, true, now),
+      ).rejects.toThrow();
     });
 
     it('loader self: the last published is current', async () => {

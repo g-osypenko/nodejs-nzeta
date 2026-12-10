@@ -136,7 +136,6 @@ const uk = {
     noOwnerNote: 'ключі передасте самі; можна кілька одразу',
     keysCount: (n: number): string => `ключів: ${n}`,
     chooseOwnerFirst: 'Спершу оберіть, кому видати ключ.',
-    model: 'Модель',
     days: 'Днів від активації',
     issue: 'Видати ключ',
     issueMany: (n: number): string => `Видати ключів: ${n}`,
@@ -197,7 +196,6 @@ const uk = {
   order: {
     title: 'Замовлення',
     summary: 'Тариф',
-    model: 'модель',
     created: 'створено',
     pending: 'очікує оплати',
     payByCard: 'Оплатити карткою',
@@ -433,7 +431,6 @@ const en: Messages = {
     noOwnerNote: 'you hand the keys over; several at once',
     keysCount: (n) => `keys: ${n}`,
     chooseOwnerFirst: 'Choose who gets the key first.',
-    model: 'Model',
     days: 'Days from activation',
     issue: 'Issue the key',
     issueMany: (n) => `Issue ${n} keys`,
@@ -494,7 +491,6 @@ const en: Messages = {
   order: {
     title: 'Order',
     summary: 'Plan',
-    model: 'model',
     created: 'created',
     pending: 'awaiting payment',
     payByCard: 'Pay by card',

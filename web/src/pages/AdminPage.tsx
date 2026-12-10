@@ -71,10 +71,10 @@ const ORDER_BADGE: Record<string, string> = {
   FAILED: 'banned',
 };
 
-/** Product and ready model in one short label: "Ready Engine · OW". */
-function useProductLabel(): (tier: Tier, model: string | null) => string {
+/** The product of a key: "Ready Engine" (every ready model since 2026-12-10). */
+function useProductLabel(): (tier: Tier) => string {
   const { t } = useI18n();
-  return (tier, model) => `${t.plans.tiers[tier]}${model ? ` · ${model}` : ''}`;
+  return (tier) => t.plans.tiers[tier];
 }
 
 /** Ban and HWID reset, each after a confirmation; `onChanged` reloads what shows the license. */
@@ -152,8 +152,8 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }): Rea
             <code>{order.id}</code> <CopyButton text={order.id} />
           </p>
           <p>
-            {order.ownerEmail} · {t.plans.names[order.planId] ?? order.planId}
-            {order.model && ` · ${order.model}`} · {formatPrice(order.amountCents)} ·{' '}
+            {order.ownerEmail} · {t.plans.names[order.planId] ?? order.planId}·{' '}
+            {formatPrice(order.amountCents)} ·{' '}
             <span className={`badge ${ORDER_BADGE[order.status] ?? ''}`}>
               {t.admin.orderStatus[order.status]}
             </span>
@@ -182,7 +182,7 @@ function OrderDetails({ id, onClose }: { id: string; onClose: () => void }): Rea
                     <td>
                       <code>{order.license.key}</code>
                     </td>
-                    <td>{product(order.license.tier, order.license.model)}</td>
+                    <td>{product(order.license.tier)}</td>
                     <td>
                       <span className={`badge ${order.license.status.toLowerCase()}`}>
                         {t.licenses.status[order.license.status]}
@@ -313,10 +313,7 @@ function OrdersTab({
                 <tr key={o.id} className={o.id === openId ? 'current' : undefined}>
                   <td>{formatDate(o.createdAt)}</td>
                   <td>{o.ownerEmail}</td>
-                  <td>
-                    {t.plans.names[o.planId] ?? o.planId}
-                    {o.model && ` · ${o.model}`}
-                  </td>
+                  <td>{t.plans.names[o.planId] ?? o.planId}</td>
                   <td>{formatPrice(o.amountCents)}</td>
                   <td>
                     <span className={`badge ${ORDER_BADGE[o.status] ?? ''}`}>
@@ -411,7 +408,7 @@ function LicensesTab(): ReactElement {
                     <code>{l.key}</code>
                   </td>
                   <td>{l.ownerEmail ?? '—'}</td>
-                  <td>{product(l.tier, l.model)}</td>
+                  <td>{product(l.tier)}</td>
                   <td>
                     <span className={`badge ${l.status.toLowerCase()}`}>
                       {t.licenses.status[l.status]}
@@ -443,7 +440,7 @@ function IssuedKeys({ keys, owner }: { keys: License[]; owner: AdminUser | null 
   const [first] = keys;
   if (!first) return <p className="muted">{t.admin.empty}</p>;
   const text = keys.map((k) => k.key).join('\n');
-  const file = `keys-${first.model ?? first.tier.toLowerCase()}-${first.durationDays}d-${new Date()
+  const file = `keys-${first.tier.toLowerCase()}-${first.durationDays}d-${new Date()
     .toISOString()
     .slice(0, 10)}.txt`;
   return (
@@ -463,7 +460,7 @@ function IssuedKeys({ keys, owner }: { keys: License[]; owner: AdminUser | null 
       </p>
       <pre className="admin-keys">{text}</pre>
       <p className="muted small">
-        {product(first.tier, first.model)} · {t.licenses.afterActivation(first.durationDays)} ·{' '}
+        {product(first.tier)} · {t.licenses.afterActivation(first.durationDays)} ·{' '}
         {owner ? owner.email : t.admin.noOwner}
       </p>
     </div>

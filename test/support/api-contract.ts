@@ -373,11 +373,11 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(hs).toMatchObject({ action: 'BOUND', tier: 'READY_ENGINE' });
         expect(hs).not.toHaveProperty('model');
         const mine = (await call('GET', '/api/v1/licenses', { token })).json<Json[]>();
-        expect(mine.find((l) => l['key'] === key)).toMatchObject({
-          tier: 'READY_ENGINE',
-          model: null,
-        });
-        expect(body(await call('GET', `/api/v1/orders/${orderId}`, { token }))['model']).toBeNull();
+        expect(mine.find((l) => l['key'] === key)).toMatchObject({ tier: 'READY_ENGINE' });
+        expect(mine.find((l) => l['key'] === key)).not.toHaveProperty('model');
+        expect(body(await call('GET', `/api/v1/orders/${orderId}`, { token }))).not.toHaveProperty(
+          'model',
+        );
       });
 
       it('a ready model sent by an older site is ignored: nothing to choose since 2026-12-10', async () => {
@@ -389,7 +389,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
           headers: { 'idempotency-key': randomUUID() },
         });
         expect(res.statusCode).toBe(201);
-        expect(body(res)['model']).toBeNull();
+        expect(body(res)).not.toHaveProperty('model');
       });
     });
 
@@ -866,7 +866,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(batch).toHaveLength(3);
         expect(new Set(batch.map((l) => l['key'])).size).toBe(3);
         for (const l of batch) {
-          expect(l).toMatchObject({ tier: 'READY_ENGINE', model: null, status: 'UNACTIVATED' });
+          expect(l).toMatchObject({ tier: 'READY_ENGINE', status: 'UNACTIVATED' });
           expect(String(l['key'])).toMatch(/^RE-/);
         }
         const hs = body(await handshake(String(batch[0]?.['key']), 'HWID-BATCH-0001'));

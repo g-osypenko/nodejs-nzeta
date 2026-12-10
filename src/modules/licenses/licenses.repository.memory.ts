@@ -73,7 +73,6 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       userId,
       orderId,
       tier,
-      model: null, // since 2026-12-10 a Ready Engine key opens every ready model
       durationDays,
       activatedAt: null,
       expiresAt: null,
@@ -110,7 +109,6 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         status: 'PENDING',
         createdAt: new Date(),
         paidAt: null,
-        model: null,
         ...input,
       };
       store.orders.set(order.id, order);

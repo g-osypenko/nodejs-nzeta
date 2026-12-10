@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { LicenseTier, ReadyModel } from './db/rows.js';
+import type { LicenseTier } from './db/rows.js';
 
 /**
  * Two letters in front of every key name its product, so all keys keep one shape.
@@ -11,22 +11,17 @@ export const KEY_PREFIX: Readonly<Record<LicenseTier, string>> = {
 };
 
 /**
- * Games with a ready model. Until 2026-12-10 a Ready Engine key brought one of them and was
- * prefixed with its code (OW-/RW-/AL-); now a Ready Engine key opens every ready model and is RE-.
- * The old prefixes stay valid for the keys already issued.
+ * Code of the game a ready model is for (loader_models.game, migrations/009): OW, RW, AL, … A Ready
+ * Engine key opens every game's model (2026-12-10), so the code only groups models for publishing.
  */
-export const READY_MODELS: readonly ReadyModel[] = ['OW', 'RW', 'AL'];
-
-export function isReadyModel(value: string): value is ReadyModel {
-  return (READY_MODELS as readonly string[]).includes(value);
-}
+export const GAME_CODE_PATTERN = /^[A-Z0-9]{2,8}$/;
 
 /** Prefix of the keys issued before migrations/003 — all of them are Engine keys. */
 export const LEGACY_KEY_PREFIX = 'APP';
 
 /** Wire format shared by `licenses` (issues keys) and `loader` (validates them). */
 export const LICENSE_KEY_PATTERN = new RegExp(
-  `^(${[LEGACY_KEY_PREFIX, ...Object.values(KEY_PREFIX), ...READY_MODELS].join('|')})-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$`,
+  `^(${[LEGACY_KEY_PREFIX, ...Object.values(KEY_PREFIX)].join('|')})-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$`,
 );
 
 /**

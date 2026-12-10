@@ -40,7 +40,6 @@ export function seedLicense(store: MemoryStore, patch: Partial<LicenseRow> = {})
     userId: null,
     orderId: null,
     tier: 'ENGINE',
-    model: null,
     durationDays: 30,
     activatedAt: null,
     expiresAt: null,

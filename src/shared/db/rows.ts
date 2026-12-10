@@ -38,8 +38,11 @@ export interface LoginChallengeRow {
 
 /** The product a plan sells and a license unlocks (migrations/003). */
 export type LicenseTier = 'ENGINE' | 'READY_ENGINE';
-/** Ready model included in a Ready Engine purchase (migrations/007); its code prefixes the key. */
-export type ReadyModel = 'OW' | 'RW' | 'AL';
+/**
+ * Game a ready model is for (migrations/008-009): 2-8 capitals or digits, e.g. OW, RW, AL. It groups
+ * models for publishing (one current model per game); a Ready Engine key opens every game's model.
+ */
+export type GameCode = string;
 export type PlanKind = 'SUBSCRIPTION' | 'LIFETIME';
 /** ON_SALE — can be ordered; COMING_SOON — shown, not orderable; RETIRED — hidden. */
 export type PlanStatus = 'ON_SALE' | 'COMING_SOON' | 'RETIRED';
@@ -67,8 +70,6 @@ export interface OrderRow {
   processId: string;
   createdAt: Date;
   paidAt: Date | null;
-  /** Ready model chosen for a Ready Engine order; `null` for Engine. */
-  model: ReadyModel | null;
 }
 
 export type PaymentResult = 'SUCCEEDED' | 'FAILED';
@@ -116,8 +117,6 @@ export interface LicenseRow {
   userId: string | null;
   orderId: string | null;
   tier: LicenseTier;
-  /** Ready model the loader downloads; `null` for Engine and for keys issued by an admin. */
-  model: ReadyModel | null;
   durationDays: number;
   activatedAt: Date | null;
   expiresAt: Date | null;
@@ -191,7 +190,7 @@ export interface LoaderRelease {
 export interface LoaderModel extends LoaderFile {
   /** Name of the sealed model without extension; the content key derives from it. */
   keyId: string;
-  game: ReadyModel;
+  game: GameCode;
   createdAt: Date;
   retiredAt: Date | null;
 }

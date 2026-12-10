@@ -263,7 +263,6 @@ export interface OrderDto {
   createdAt: string;
   paidAt: string | null;
   licenseKey: string | null;
-  model: string | null;
 }
 
 /** GET /orders/:id: the order and, while it is PENDING, the crypto invoice to show. */
@@ -281,7 +280,6 @@ export function toOrderDto(o: OrderRow | OrderWithLicense): OrderDto {
     createdAt: o.createdAt.toISOString(),
     paidAt: o.paidAt?.toISOString() ?? null,
     licenseKey: 'licenseKey' in o ? o.licenseKey : null,
-    model: o.model,
   };
 }
 
@@ -291,8 +289,6 @@ export interface LicenseDto {
   /** EXPIRED is derived from expiresAt, never stored (spec.md §2). */
   status: string;
   tier: string;
-  /** Ready model the key brings (its prefix); `null` for Engine and admin-issued keys. */
-  model: string | null;
   hwid: string | null;
   durationDays: number;
   activatedAt: string | null;
@@ -306,7 +302,6 @@ export function toLicenseDto(l: LicenseRow): LicenseDto {
     key: l.key,
     status: l.status !== 'BANNED' && isExpired(l.expiresAt) ? 'EXPIRED' : l.status,
     tier: l.tier,
-    model: l.model,
     hwid: l.hwid,
     durationDays: l.durationDays,
     activatedAt: l.activatedAt?.toISOString() ?? null,

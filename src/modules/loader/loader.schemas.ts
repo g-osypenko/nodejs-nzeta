@@ -1,6 +1,5 @@
 import { z } from 'zod';
-import { LICENSE_KEY_PATTERN, READY_MODELS } from '../../shared/license-key.js';
-import type { ReadyModel } from '../../shared/db/rows.js';
+import { GAME_CODE_PATTERN, LICENSE_KEY_PATTERN } from '../../shared/license-key.js';
 
 /** Wire shapes of the loader API (docs/product/loader-contract.md). */
 
@@ -91,7 +90,7 @@ export const ReleaseBody = z.object({
 
 export const ModelBody = z.object({
   key_id: KeyId,
-  game: z.enum(READY_MODELS as unknown as [ReadyModel, ...ReadyModel[]]),
+  game: z.string().regex(GAME_CODE_PATTERN, 'game: 2-8 capitals or digits (OW, RW, AL, …)'),
   path: FilePath,
   size: Size,
   zsize: Size,

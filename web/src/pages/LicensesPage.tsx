@@ -33,10 +33,7 @@ export function LicensesTable({ licenses }: { licenses: License[] }): ReactEleme
               <td>
                 <code>{l.key}</code>
               </td>
-              <td>
-                {t.plans.tiers[l.tier]}
-                {l.model && <> · {l.model}</>}
-              </td>
+              <td>{t.plans.tiers[l.tier]}</td>
               <td>
                 <span className={`badge ${l.status.toLowerCase()}`}>
                   {t.licenses.status[l.status]}

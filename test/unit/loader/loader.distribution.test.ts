@@ -340,6 +340,20 @@ describe('loader distribution API', () => {
       expect(old.statusCode).toBe(200);
     });
 
+    it('a model of a new game is published without a migration; a malformed game code is refused', async () => {
+      const token = await tokenOf(license().key);
+      const cod = blob('CD sealed model');
+      await upload(cod);
+      expect((await publishModel('CD', cod, 'CD_4K_576x768_v1')).statusCode).toBe(201);
+      const files = (await call('GET', '/loader/manifest?variant=generic', { token })).json<{
+        files: { path: string }[];
+      }>().files;
+      expect(files.map((f) => f.path)).toContain('models/CD_4K_576x768_v1.nze');
+      for (const game of ['cd', 'C', 'TOOLONGAME', 'R-W']) {
+        expect(code(await publishModel(game, cod, 'X_v1'))).toBe('VALIDATION_ERROR');
+      }
+    });
+
     it('rollback: an earlier release becomes current again', async () => {
       const token = await tokenOf(license().key);
       const exe2 = blob('NeuralZeta.exe v2');

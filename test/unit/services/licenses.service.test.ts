@@ -87,23 +87,22 @@ describe('licenses.service', () => {
     it('payment issues a key of the plan: RE- for Ready Engine (every ready model), EN- for Engine', async () => {
       const ready = await order(alice, 'ready-monthly', 'idem-ready-1');
       const engine = await order(alice, 'engine-monthly', 'idem-engine-1');
-      expect([ready.order.model, engine.order.model]).toEqual([null, null]);
       const r = await pay(ready.order.id, 'evt-ready');
       const e = await pay(engine.order.id, 'evt-engine');
       expect(r.kind === 'PAID' && r.licenseKey).toMatch(/^RE-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
       expect(e.kind === 'PAID' && e.licenseKey).toMatch(/^EN-/);
-      const issued = [...store.licenses.values()].map((l) => [l.orderId, l.tier, l.model]);
+      const issued = [...store.licenses.values()].map((l) => [l.orderId, l.tier]);
       expect(issued).toEqual(
         expect.arrayContaining([
-          [ready.order.id, 'READY_ENGINE', null],
-          [engine.order.id, 'ENGINE', null],
+          [ready.order.id, 'READY_ENGINE'],
+          [engine.order.id, 'ENGINE'],
         ]),
       );
     });
 
     it('createOrder: nothing to choose for Ready Engine; the same key for another plan → IDEMPOTENCY_CONFLICT', async () => {
       const ready = await order(alice, 'ready-quarterly', 'idem-m-1');
-      expect(ready.order).toMatchObject({ planId: 'ready-quarterly', model: null });
+      expect(ready.order).toMatchObject({ planId: 'ready-quarterly' });
       expect(await codeOf(order(alice, 'ready-monthly', 'idem-m-1'))).toBe('IDEMPOTENCY_CONFLICT');
       expect(store.orders.size).toBe(1);
     });
@@ -372,7 +371,7 @@ describe('licenses.service', () => {
       const ready = await runAs(admin, () =>
         svc.adminIssue({ userId: alice.id, tier: 'READY_ENGINE', durationDays: 30 }),
       );
-      expect(ready).toMatchObject({ tier: 'READY_ENGINE', model: null });
+      expect(ready).toMatchObject({ tier: 'READY_ENGINE' });
       expect(ready.key).toMatch(/^RE-/);
       expect(store.licenses.size).toBe(3);
     });
@@ -384,7 +383,7 @@ describe('licenses.service', () => {
       expect(batch).toHaveLength(5);
       expect(new Set(batch.map((l) => l.key)).size).toBe(5);
       for (const l of batch) {
-        expect(l).toMatchObject({ userId: null, orderId: null, tier: 'READY_ENGINE', model: null });
+        expect(l).toMatchObject({ userId: null, orderId: null, tier: 'READY_ENGINE' });
         expect(l.key).toMatch(/^RE-/);
       }
       expect(

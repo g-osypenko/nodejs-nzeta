@@ -23,20 +23,11 @@ describe('license key', () => {
     },
   );
 
-  it.each(['OW', 'RW', 'AL'])(
-    'a Ready Engine key issued before 2026-12-10 with the %s prefix is still a valid key',
-    (model) => {
-      expect(`${model}-1A2B-3C4D-5E6F`).toMatch(LICENSE_KEY_PATTERN);
-    },
-  );
-
   it.each([
     ['APP-0A1B-2C3D-4E5F', true], // legacy keys stay valid
     ['EN-0A1B-2C3D-4E5F', true],
     ['RE-0A1B-2C3D-4E5F', true],
-    ['OW-0A1B-2C3D-4E5F', true],
-    ['RW-0A1B-2C3D-4E5F', true],
-    ['AL-0A1B-2C3D-4E5F', true],
+    ['RW-0A1B-2C3D-4E5F', false], // one game per key ended 2026-12-10 before any was issued
     ['XX-0A1B-2C3D-4E5F', false],
     ['RE0A1B-2C3D-4E5F', false],
     ['app-0a1b-2c3d-4e5f', false],
