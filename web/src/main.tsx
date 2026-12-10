@@ -13,7 +13,11 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { OrderPage } from './pages/OrderPage';
 import { PlansPage } from './pages/PlansPage';
 import { VerifyLinkPage } from './pages/VerifyLinkPage';
+import { guardAgainstPageTranslators } from './translator-guard';
 import './styles.css';
+
+// Before the first render: a browser page translator must not crash React (translator-guard.ts).
+guardAgainstPageTranslators();
 
 const router = createBrowserRouter([
   {

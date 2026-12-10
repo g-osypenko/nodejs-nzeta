@@ -6,7 +6,7 @@ import { LANGS, useI18n, type Lang } from './i18n';
 import { DiscordIcon } from './DiscordIcon';
 import { DISCORD_INVITE } from './links';
 
-const LANG_NAMES: Record<Lang, string> = { uk: 'Українська', en: 'English' };
+const LANG_NAMES: Record<Lang, string> = { uk: 'Українська', ru: 'Русский', en: 'English' };
 
 function GlobeIcon(): ReactElement {
   return (
