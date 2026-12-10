@@ -238,7 +238,7 @@ a {
 
 .hero-title {
   margin: 0;
-  max-width: 16ch;
+  max-width: 20ch; /* "Neural Zeta · AI CV tracking engine" in two lines */
   font-size: clamp(2.4rem, 6vw, 4.5rem);
   line-height: 1.05;
   letter-spacing: -0.02em;

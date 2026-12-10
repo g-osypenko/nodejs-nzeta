@@ -32,7 +32,7 @@ const uk = {
   supportNote: 'Питання, баги, ідеї — пишіть нам у Discord.',
   langLabel: 'Мова',
   hero: {
-    title: 'Ліцензії та налаштування в одному місці',
+    title: 'Neural Zeta · AI CV tracking engine',
     lead: 'Купуєте ключ, запускаєте програму — і вона працює на вашому пристрої. Без паролів: вхід кодом з пошти.',
     cta: 'Обрати тариф',
     scroll: 'Гортайте',
@@ -330,7 +330,7 @@ const en: Messages = {
   supportNote: 'Questions, bugs, ideas — talk to us on Discord.',
   langLabel: 'Language',
   hero: {
-    title: 'Licenses and settings in one place',
+    title: 'Neural Zeta · AI CV tracking engine',
     lead: 'Buy a key, launch the app — it just works on your device. No passwords: sign in with a code from your email.',
     cta: 'Choose a plan',
     scroll: 'Scroll',
