@@ -4,6 +4,7 @@ import { api, describeError, type Plan, type Tier } from '../api';
 import icon from '../assets/nzeta-icon.svg';
 import { useAuth } from '../auth';
 import { useI18n } from '../i18n';
+import { DISCORD_INVITE } from '../links';
 import { SHOWCASE } from '../media';
 import { READY_MODELS } from '../models';
 import { InteractiveMenu } from './InteractiveMenu';
@@ -132,6 +133,14 @@ export function PlansPage(): ReactElement {
         </h2>
         <p className="lead reveal" ref={reveal}>
           {t.plans.lead}
+        </p>
+        {/* A free 1-day Ready Engine key by a Discord ticket (owner 2026-12-10; issued in the admin page) */}
+        <p className="trial-note reveal" ref={reveal}>
+          {t.plans.trialBefore}{' '}
+          <a href={DISCORD_INVITE} target="_blank" rel="noopener noreferrer">
+            {t.plans.trialLink}
+          </a>{' '}
+          {t.plans.trialAfter}
         </p>
         <div className="period-toggle" role="group" aria-label={t.plans.period}>
           {([30, 90] as const).map((p) => (
