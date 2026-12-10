@@ -19,11 +19,11 @@ describe('memory loader repository', () => {
   it('findByKey returns the narrow read model or null', async () => {
     const license = seedLicense(store, { hwid: 'HWID-0001', status: 'ACTIVE' });
     expect(await repo.findByKey(license.key)).toEqual({
+      id: license.id,
       key: license.key,
       hwid: 'HWID-0001',
       status: 'ACTIVE',
       tier: 'ENGINE',
-      model: null,
       expiresAt: null,
     });
     expect(await repo.findByKey('APP-0000-0000-0000')).toBeNull();
@@ -33,11 +33,11 @@ describe('memory loader repository', () => {
     const license = seedLicense(store, { durationDays: 7 });
     const bound = await repo.bindHwid(license.key, 'HWID-0001', now);
     expect(bound).toEqual({
+      id: license.id,
       key: license.key,
       hwid: 'HWID-0001',
       status: 'ACTIVE',
       tier: 'ENGINE',
-      model: null,
       expiresAt: new Date(now.getTime() + 7 * DAY_MS),
     });
     expect(store.licenses.get(license.id)?.activatedAt).toEqual(now);

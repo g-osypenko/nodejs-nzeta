@@ -6,15 +6,9 @@ import {
   requireUser,
   type AuthUser,
 } from '../../shared/context.js';
-import type {
-  LicenseRow,
-  LicenseTier,
-  OrderRow,
-  PlanRow,
-  ReadyModel,
-} from '../../shared/db/rows.js';
+import type { LicenseRow, LicenseTier, OrderRow, PlanRow } from '../../shared/db/rows.js';
 import { AppError, notFound } from '../../shared/errors.js';
-import { generateLicenseKey, READY_MODELS } from '../../shared/license-key.js';
+import { generateLicenseKey } from '../../shared/license-key.js';
 import { logger } from '../../shared/logger.js';
 import { centsToDecimal, fromMicros, toMicros } from '../../shared/money.js';
 import {
@@ -49,13 +43,12 @@ import type { WebhookEvent } from './licenses.schemas.js';
 export interface LicensesService {
   listPlans(): Promise<PlanRow[]>;
   /**
-   * A Ready Engine plan needs one of READY_MODELS (it prefixes the key); Engine takes none.
-   * @throws AppError VALIDATION_ERROR | PLAN_NOT_AVAILABLE | IDEMPOTENCY_CONFLICT
+   * A Ready Engine key opens every ready model (2026-12-10): nothing to choose before payment.
+   * @throws AppError PLAN_NOT_AVAILABLE | IDEMPOTENCY_CONFLICT
    */
   createOrder(
     planId: string,
     idempotencyKey: string,
-    model: ReadyModel | null,
   ): Promise<{ order: OrderRow; created: boolean }>;
   /** The order, and on a PENDING one the crypto invoice to show. */
   getOrder(id: string): Promise<OrderDetails>;
@@ -104,25 +97,22 @@ export interface LicensesService {
   adminList(filter: LicenseFilter): Promise<LicenseWithOwner[]>;
   adminUsers(filter: UserFilter): Promise<UserWithLicenseCount[]>;
   /**
-   * A key issued by hand (support, a replacement). A Ready Engine key may carry a ready model, as
-   * a bought one does; without it the key is RE- and the loader gets no model.
-   * @throws AppError VALIDATION_ERROR (a model for Engine) | NOT_FOUND (user)
+   * A key issued by hand (support, a replacement), as a bought one: a Ready Engine key opens
+   * every ready model.
+   * @throws AppError NOT_FOUND (user)
    */
   adminIssue(input: {
     userId: string | null;
     tier: LicenseTier;
-    model: ReadyModel | null;
     durationDays: number;
   }): Promise<LicenseRow>;
   /**
    * `count` keys without an owner at once (giveaways, resellers): the buyer just enters one in
-   * the loader. Same rules for the model as adminIssue.
-   * @throws AppError VALIDATION_ERROR
+   * the loader.
    */
   adminIssueBatch(input: {
     count: number;
     tier: LicenseTier;
-    model: ReadyModel | null;
     durationDays: number;
   }): Promise<LicenseRow[]>;
   adminBan(id: string): Promise<LicenseRow>;
@@ -281,6 +271,29 @@ export function createLicensesService({
     }
   }
 
+  /**
+   * After the admin issued a key to an account: the letter with the key and the loader's link.
+   * A letter that fails is logged, never thrown: the key is issued and is on the owner's licenses page.
+   */
+  async function sendIssuedEmail(license: LicenseRow): Promise<void> {
+    try {
+      const email = await repo.findLicenseOwnerEmail(license.id);
+      if (email === null) return;
+      await mailer.sendIssued({
+        email,
+        licenseKey: license.key,
+        tier: license.tier,
+        durationDays: license.durationDays,
+      });
+      logger.info({ licenseId: license.id }, 'issued key email sent');
+    } catch (err) {
+      logger.error(
+        { err, licenseId: license.id },
+        'issued key email failed: the key is still on the site',
+      );
+    }
+  }
+
   /** Own PENDING order that may still be paid by card: nothing has arrived on any of its invoices. */
   async function payableByCard(orderId: string): Promise<{
     user: AuthUser;
@@ -330,21 +343,12 @@ export function createLicensesService({
       return repo.listPlans();
     },
 
-    async createOrder(planId, idempotencyKey, model) {
+    async createOrder(planId, idempotencyKey) {
       const user = requireUser();
       const plan = await repo.findPlan(planId);
       if (!plan) throw notFound('Plan');
       if (plan.status !== 'ON_SALE') {
         throw new AppError('PLAN_NOT_AVAILABLE', `Plan ${plan.id} cannot be ordered`);
-      }
-      if (plan.tier === 'READY_ENGINE' && model === null) {
-        throw new AppError(
-          'VALIDATION_ERROR',
-          `Ready Engine includes one ready model: choose ${READY_MODELS.join(', ')}`,
-        );
-      }
-      if (plan.tier !== 'READY_ENGINE' && model !== null) {
-        throw new AppError('VALIDATION_ERROR', `${plan.name} includes no ready model`);
       }
 
       const result = await repo.createOrder({
@@ -353,12 +357,11 @@ export function createLicensesService({
         amountCents: plan.priceCents,
         idempotencyKey,
         processId: currentProcessId(),
-        model,
       });
-      if (!result.created && (result.order.planId !== planId || result.order.model !== model)) {
+      if (!result.created && result.order.planId !== planId) {
         throw new AppError(
           'IDEMPOTENCY_CONFLICT',
-          'Idempotency-Key was already used for another plan or model',
+          'Idempotency-Key was already used for another plan',
         );
       }
       // A replay continues the original checkout process.
@@ -628,35 +631,28 @@ export function createLicensesService({
       return repo.listUsers(filter);
     },
 
-    async adminIssue({ userId, tier, model, durationDays }) {
+    async adminIssue({ userId, tier, durationDays }) {
       requireRole('ADMIN');
-      if (tier !== 'READY_ENGINE' && model !== null) {
-        throw new AppError('VALIDATION_ERROR', 'Only a Ready Engine key carries a ready model');
-      }
       const license = await repo.issueLicense({
         userId,
         tier,
-        model,
         durationDays,
         generateKey: generateLicenseKey,
       });
       logger.info({ licenseId: license.id }, 'license issued by admin');
+      if (userId !== null) await sendIssuedEmail(license);
       return license;
     },
 
-    async adminIssueBatch({ count, tier, model, durationDays }) {
+    async adminIssueBatch({ count, tier, durationDays }) {
       requireRole('ADMIN');
-      if (tier !== 'READY_ENGINE' && model !== null) {
-        throw new AppError('VALIDATION_ERROR', 'Only a Ready Engine key carries a ready model');
-      }
       const licenses = await repo.issueLicenses({
         count,
         tier,
-        model,
         durationDays,
         generateKey: generateLicenseKey,
       });
-      logger.info({ count: licenses.length, tier, model }, 'license batch issued by admin');
+      logger.info({ count: licenses.length, tier }, 'license batch issued by admin');
       return licenses;
     },
 

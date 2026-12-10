@@ -32,7 +32,7 @@ const uk = {
   supportNote: 'Питання, баги, ідеї — пишіть нам у Discord.',
   langLabel: 'Мова',
   hero: {
-    title: 'Ліцензії та налаштування в одному місці',
+    title: 'Neural Zeta · AI CV tracking engine',
     lead: 'Купуєте ключ, запускаєте програму — і вона працює на вашому пристрої. Без паролів: вхід кодом з пошти.',
     cta: 'Обрати тариф',
     scroll: 'Гортайте',
@@ -69,8 +69,8 @@ const uk = {
     buy: 'Купити',
     buying: 'Створюємо замовлення…',
     readyIncludes:
-      'З Ready Engine ви отримуєте 1 готову кастомну модель і можливість завантажувати власні.',
-    pickModel: 'Оберіть 1 модель, яка ввійде в покупку:',
+      'З Ready Engine ви отримуєте всі наші готові кастомні моделі і можливість завантажувати власні.',
+    allModels: 'Входять усі готові моделі, лоадер завантажить їх сам:',
     modelSoon: 'скоро',
     engineOnly:
       'Ви купуєте лише Engine, без готових кастомних моделей: свої моделі доведеться принести самостійно.',
@@ -136,8 +136,6 @@ const uk = {
     noOwnerNote: 'ключі передасте самі; можна кілька одразу',
     keysCount: (n: number): string => `ключів: ${n}`,
     chooseOwnerFirst: 'Спершу оберіть, кому видати ключ.',
-    model: 'Модель',
-    noModel: 'без моделі (RE-)',
     days: 'Днів від активації',
     issue: 'Видати ключ',
     issueMany: (n: number): string => `Видати ключів: ${n}`,
@@ -177,8 +175,11 @@ const uk = {
     noToken: 'У посиланні немає коду входу. Відкрийте посилання з листа ще раз.',
     newCode: 'Отримати новий код',
   },
+  download: 'Завантажити лоадер',
   licenses: {
     title: 'Мої ліцензії',
+    downloadHint:
+      'Запустіть NeuralZeta_Loader.exe і введіть ключ: він встановить і запустить програму.',
     empty: 'Ліцензій ще немає —',
     choosePlan: 'оберіть тариф',
     key: 'Ключ',
@@ -198,7 +199,6 @@ const uk = {
   order: {
     title: 'Замовлення',
     summary: 'Тариф',
-    model: 'модель',
     created: 'створено',
     pending: 'очікує оплати',
     payByCard: 'Оплатити карткою',
@@ -330,7 +330,7 @@ const en: Messages = {
   supportNote: 'Questions, bugs, ideas — talk to us on Discord.',
   langLabel: 'Language',
   hero: {
-    title: 'Licenses and settings in one place',
+    title: 'Neural Zeta · AI CV tracking engine',
     lead: 'Buy a key, launch the app — it just works on your device. No passwords: sign in with a code from your email.',
     cta: 'Choose a plan',
     scroll: 'Scroll',
@@ -367,8 +367,8 @@ const en: Messages = {
     buy: 'Buy',
     buying: 'Creating the order…',
     readyIncludes:
-      'With Ready Engine you get 1 ready custom model and the ability to upload your own.',
-    pickModel: 'Select 1 model to be included:',
+      'With Ready Engine you get all our ready custom models and the ability to upload your own.',
+    allModels: 'All ready models are included; the loader downloads them itself:',
     modelSoon: 'coming soon',
     engineOnly:
       "You are buying Engine only, without any ready custom models: you'll have to bring your own.",
@@ -434,8 +434,6 @@ const en: Messages = {
     noOwnerNote: 'you hand the keys over; several at once',
     keysCount: (n) => `keys: ${n}`,
     chooseOwnerFirst: 'Choose who gets the key first.',
-    model: 'Model',
-    noModel: 'no model (RE-)',
     days: 'Days from activation',
     issue: 'Issue the key',
     issueMany: (n) => `Issue ${n} keys`,
@@ -475,8 +473,11 @@ const en: Messages = {
     noToken: 'The link has no sign-in code. Open the link from the email again.',
     newCode: 'Get a new code',
   },
+  download: 'Download the loader',
   licenses: {
     title: 'My licenses',
+    downloadHint:
+      'Run NeuralZeta_Loader.exe and enter the key: it installs and starts the program.',
     empty: 'No licenses yet —',
     choosePlan: 'choose a plan',
     key: 'Key',
@@ -496,7 +497,6 @@ const en: Messages = {
   order: {
     title: 'Order',
     summary: 'Plan',
-    model: 'model',
     created: 'created',
     pending: 'awaiting payment',
     payByCard: 'Pay by card',

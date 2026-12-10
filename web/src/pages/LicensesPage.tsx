@@ -33,10 +33,7 @@ export function LicensesTable({ licenses }: { licenses: License[] }): ReactEleme
               <td>
                 <code>{l.key}</code>
               </td>
-              <td>
-                {t.plans.tiers[l.tier]}
-                {l.model && <> · {l.model}</>}
-              </td>
+              <td>{t.plans.tiers[l.tier]}</td>
               <td>
                 <span className={`badge ${l.status.toLowerCase()}`}>
                   {t.licenses.status[l.status]}
@@ -62,6 +59,12 @@ export function LicensesPage(): ReactElement {
   return (
     <section>
       <h1>{t.licenses.title}</h1>
+      <p>
+        <a href="/download" className="button" download>
+          {t.download}
+        </a>{' '}
+        <span className="muted">{t.licenses.downloadHint}</span>
+      </p>
       {error && <p className="error">{error}</p>}
       {licenses === null && !error && <p className="muted">{t.loading}</p>}
       {licenses && <LicensesTable licenses={licenses} />}

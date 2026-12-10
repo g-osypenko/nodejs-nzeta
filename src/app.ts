@@ -17,7 +17,7 @@ import { AuthError, toAppError } from './modules/auth/auth.adapters.js';
 import { authRoutes, createAuthHook, SESSION_COOKIE } from './modules/auth/auth.routes.js';
 import { configsRoutes } from './modules/configs/configs.routes.js';
 import { licensesRoutes } from './modules/licenses/licenses.routes.js';
-import { loaderRoutes } from './modules/loader/loader.routes.js';
+import { loaderAdminRoutes, loaderRoutes } from './modules/loader/loader.routes.js';
 import { createContext, runWithContext, type RequestContext } from './shared/context.js';
 import { isDbUnavailable } from './shared/db/errors.js';
 import { AppError } from './shared/errors.js';
@@ -214,6 +214,8 @@ export function buildApp(container: Container): App {
 
   // --- routes ---------------------------------------------------------------
   app.get('/version', async () => ({ status: 'OK', commit: container.config.gitCommit }));
+  // The loader's short address for letters and the site: the current build (loader-contract.md).
+  app.get('/download', async (_request, reply) => reply.redirect('/api/v1/loader/self', 302));
   app.get('/health', async () => ({ status: 'OK', db: await container.checkHealth() }));
   if (container.config.debugRuntime) {
     const runtime = createRuntimeMetrics();
@@ -232,6 +234,7 @@ export function buildApp(container: Container): App {
       await api.register(licensesRoutes(services.licenses));
       await api.register(configsRoutes(services.configs));
       await api.register(loaderRoutes(services.loader));
+      await api.register(loaderAdminRoutes(services.loader));
     },
     { prefix: '/api/v1' },
   );

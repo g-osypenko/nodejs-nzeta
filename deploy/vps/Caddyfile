@@ -1,0 +1,11 @@
+# HTTPS by Let's Encrypt, renewed by Caddy itself. The DNS records of neuzeta.com are DNS only (grey
+# cloud in Cloudflare): the loader downloads hundreds of MB and the owner uploads files over 100 MB,
+# which the free Cloudflare proxy does not carry (docs/product/deploy.md).
+neuzeta.com {
+	# The app sets the security headers and serves the site pre-compressed; loader files are zstd already.
+	reverse_proxy app:3000
+}
+
+www.neuzeta.com {
+	redir https://neuzeta.com{uri} permanent
+}

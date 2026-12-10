@@ -72,11 +72,10 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
 
     async function buyLicense(
       planId = 'engine-monthly',
-      model?: string,
     ): Promise<{ orderId: string; key: string }> {
       const res = await call('POST', '/api/v1/orders', {
         token,
-        body: model === undefined ? { planId } : { planId, model },
+        body: { planId },
         headers: { 'idempotency-key': randomUUID() },
       });
       const orderId = String(body(res)['id']);
@@ -367,33 +366,30 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         }
       });
 
-      it('a Ready Engine purchase with a model: the key carries its code; handshake and my licenses report it', async () => {
-        const { orderId, key } = await buyLicense('ready-monthly', 'AL');
-        expect(key).toMatch(/^AL-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+      it('a Ready Engine purchase: an RE- key that opens every ready model; handshake and my licenses report the tier', async () => {
+        const { orderId, key } = await buyLicense('ready-monthly');
+        expect(key).toMatch(/^RE-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
         const hs = body(await handshake(key, `HWID-TIER-${randomUUID().slice(0, 8)}`));
-        expect(hs).toMatchObject({ action: 'BOUND', tier: 'READY_ENGINE', model: 'AL' });
+        expect(hs).toMatchObject({ action: 'BOUND', tier: 'READY_ENGINE' });
+        expect(hs).not.toHaveProperty('model');
         const mine = (await call('GET', '/api/v1/licenses', { token })).json<Json[]>();
-        expect(mine.find((l) => l['key'] === key)).toMatchObject({
-          tier: 'READY_ENGINE',
-          model: 'AL',
-        });
-        expect(body(await call('GET', `/api/v1/orders/${orderId}`, { token }))['model']).toBe('AL');
+        expect(mine.find((l) => l['key'] === key)).toMatchObject({ tier: 'READY_ENGINE' });
+        expect(mine.find((l) => l['key'] === key)).not.toHaveProperty('model');
+        expect(body(await call('GET', `/api/v1/orders/${orderId}`, { token }))).not.toHaveProperty(
+          'model',
+        );
       });
 
-      it('a model is required for Ready Engine, refused for Engine, and must be a known one', async () => {
+      it('a ready model sent by an older site is ignored: nothing to choose since 2026-12-10', async () => {
         // Another buyer: orders are rate-limited per buyer and this suite's buyer orders a lot.
         const buyer = await signInToken(`model-${randomUUID().slice(0, 8)}@example.com`);
-        const order = async (b: Json): Promise<unknown> =>
-          code(
-            await call('POST', '/api/v1/orders', {
-              token: buyer,
-              body: b,
-              headers: { 'idempotency-key': randomUUID() },
-            }),
-          );
-        expect(await order({ planId: 'ready-monthly' })).toBe('VALIDATION_ERROR');
-        expect(await order({ planId: 'engine-monthly', model: 'OW' })).toBe('VALIDATION_ERROR');
-        expect(await order({ planId: 'ready-monthly', model: 'XX' })).toBe('VALIDATION_ERROR');
+        const res = await call('POST', '/api/v1/orders', {
+          token: buyer,
+          body: { planId: 'ready-monthly', model: 'OW' },
+          headers: { 'idempotency-key': randomUUID() },
+        });
+        expect(res.statusCode).toBe(201);
+        expect(body(res)).not.toHaveProperty('model');
       });
     });
 
@@ -418,7 +414,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(replay.headers['x-process-id']).toBe(body(first)['processId']);
         const other = await call('POST', '/api/v1/orders', {
           token,
-          body: { planId: 'ready-quarterly', model: 'RW' },
+          body: { planId: 'ready-quarterly' },
           headers,
         });
         expect(code(other)).toBe('IDEMPOTENCY_CONFLICT');
@@ -554,7 +550,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         const order = body(
           await call('POST', '/api/v1/orders', {
             token,
-            body: { planId: 'ready-monthly', model: 'OW' },
+            body: { planId: 'ready-monthly' },
             headers: { 'idempotency-key': randomUUID() },
           }),
         );
@@ -581,7 +577,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
           await call('GET', `/api/v1/orders/${String(order['id'])}`, { token }),
         );
         expect(paidOrder['status']).toBe('PAID');
-        expect(String(paidOrder['licenseKey'])).toMatch(/^OW-/);
+        expect(String(paidOrder['licenseKey'])).toMatch(/^RE-/);
       });
 
       it('card: services with own prices → the chosen service page → USDC on Polygon → PAID', async () => {
@@ -654,6 +650,12 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
     });
 
     describe('loader handshake (spec §4.6)', () => {
+      it('GET /download (the link in letters) redirects to the current loader build', async () => {
+        const res = await call('GET', '/download');
+        expect(res.statusCode).toBe(302);
+        expect(res.headers['location']).toBe('/api/v1/loader/self');
+      });
+
       it('BOUND → AUTHENTICATED → HWID_MISMATCH; expiry starts at activation', async () => {
         const { key } = await buyLicense();
         const bound = body(await handshake(key, 'HWID-CONTRACT-A'));
@@ -847,7 +849,7 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(code(await handshake(String(issued['key']), 'HWID-ADMIN-0002'))).toBe('KEY_BANNED');
       });
 
-      it('admin issues a Ready Engine key: RE- prefix (no ready model), handshake reports READY_ENGINE', async () => {
+      it('admin issues a Ready Engine key: RE- prefix (every ready model), handshake reports READY_ENGINE', async () => {
         const issued = body(
           await call('POST', '/api/v1/admin/licenses', {
             token: adminToken,
@@ -857,40 +859,29 @@ export function describeApiContract(label: string, start: () => Promise<TestApp>
         expect(issued).toMatchObject({ tier: 'READY_ENGINE' });
         expect(String(issued['key'])).toMatch(/^RE-/);
         const hs = body(await handshake(String(issued['key']), 'HWID-ADMIN-RE01'));
-        expect(hs).toMatchObject({ tier: 'READY_ENGINE', model: null });
-        const withModel = body(
-          await call('POST', '/api/v1/admin/licenses', {
-            token: adminToken,
-            body: { durationDays: 3, userId, tier: 'READY_ENGINE', model: 'RW' },
-          }),
-        );
-        expect(withModel).toMatchObject({ tier: 'READY_ENGINE', model: 'RW' });
-        expect(String(withModel['key'])).toMatch(/^RW-/);
+        expect(hs).toMatchObject({ tier: 'READY_ENGINE' });
       });
 
       it('admin issues a batch of unowned keys: one request, all different, each works in the loader', async () => {
         const res = await call('POST', '/api/v1/admin/licenses/batch', {
           token: adminToken,
-          body: { count: 3, durationDays: 7, tier: 'READY_ENGINE', model: 'AL' },
+          body: { count: 3, durationDays: 7, tier: 'READY_ENGINE' },
         });
         expect(res.statusCode).toBe(201);
         const batch = res.json<Json[]>();
         expect(batch).toHaveLength(3);
         expect(new Set(batch.map((l) => l['key'])).size).toBe(3);
         for (const l of batch) {
-          expect(l).toMatchObject({ tier: 'READY_ENGINE', model: 'AL', status: 'UNACTIVATED' });
-          expect(String(l['key'])).toMatch(/^AL-/);
+          expect(l).toMatchObject({ tier: 'READY_ENGINE', status: 'UNACTIVATED' });
+          expect(String(l['key'])).toMatch(/^RE-/);
         }
         const hs = body(await handshake(String(batch[0]?.['key']), 'HWID-BATCH-0001'));
-        expect(hs).toMatchObject({ action: 'BOUND', model: 'AL' });
+        expect(hs).toMatchObject({ action: 'BOUND', tier: 'READY_ENGINE' });
 
         const bad = async (b: Json, token = adminToken): Promise<unknown> =>
           code(await call('POST', '/api/v1/admin/licenses/batch', { token, body: b }));
         expect(await bad({ count: 0, durationDays: 7 })).toBe('VALIDATION_ERROR');
         expect(await bad({ count: 101, durationDays: 7 })).toBe('VALIDATION_ERROR');
-        expect(await bad({ count: 2, durationDays: 7, tier: 'ENGINE', model: 'AL' })).toBe(
-          'VALIDATION_ERROR',
-        );
         expect(await bad({ count: 2, durationDays: 7 }, token)).toBe('FORBIDDEN');
         expect(
           code(

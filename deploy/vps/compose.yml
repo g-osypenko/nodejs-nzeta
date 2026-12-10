@@ -1,0 +1,66 @@
+# Production on one VPS (docs/product/deploy.md): Caddy (HTTPS) → app (site + API + loader) → Postgres.
+# Always run through ./dc (it passes the secrets file /srv/nzeta/.env and this file).
+name: nzeta
+
+services:
+  db:
+    image: postgres:17.6-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nzeta
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?PG_PASSWORD is not set in /srv/nzeta/.env}
+      POSTGRES_DB: nzeta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U nzeta -d nzeta']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [internal]
+
+  app:
+    image: nzeta-app:latest
+    build:
+      context: ../..
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-unknown}
+    restart: unless-stopped
+    env_file: /srv/nzeta/.env
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://nzeta:${PG_PASSWORD}@db:5432/nzeta
+      LOADER_BLOB_DIR: /data/blobs
+      # X-Forwarded-For is trusted only from this compose network (Caddy): rate limits see the buyer.
+      TRUST_PROXY: 172.30.0.0/24
+    volumes:
+      - /srv/nzeta/blobs:/data/blobs
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [app]
+    networks: [internal]
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24

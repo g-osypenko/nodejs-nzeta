@@ -4,7 +4,6 @@ import type {
   CryptoInvoiceRow,
   LicenseRow,
   LicenseTier,
-  ReadyModel,
   OrderRow,
   PlanRow,
 } from '../../shared/db/rows.js';
@@ -61,12 +60,11 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
     userId: string | null,
     orderId: string | null,
     tier: LicenseTier,
-    model: ReadyModel | null,
     durationDays: number,
-    generateKey: (tier: LicenseTier, model: ReadyModel | null) => string,
+    generateKey: (tier: LicenseTier) => string,
   ): LicenseRow => {
-    let key = generateKey(tier, model);
-    while (keyExists(key)) key = generateKey(tier, model);
+    let key = generateKey(tier);
+    while (keyExists(key)) key = generateKey(tier);
     const row: LicenseRow = {
       id: randomUUID(),
       key,
@@ -75,7 +73,6 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
       userId,
       orderId,
       tier,
-      model,
       durationDays,
       activatedAt: null,
       expiresAt: null,
@@ -147,7 +144,6 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         order.userId,
         order.id,
         plan.tier,
-        order.model,
         plan.durationDays,
         generateKey,
       );
@@ -232,13 +228,18 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         order.userId,
         order.id,
         plan.tier,
-        order.model,
         plan.durationDays,
         generateKey,
       );
       store.orders.set(order.id, { ...order, status: 'PAID', paidAt: new Date() });
       store.cryptoInvoices.set(invoiceId, { ...invoice, paidAt: new Date() });
       return { kind: 'PAID', licenseKey: license.key };
+    },
+
+    async findLicenseOwnerEmail(licenseId) {
+      const license = store.licenses.get(licenseId);
+      if (!license || license.userId === null) return null;
+      return store.users.get(license.userId)?.email ?? null;
     },
 
     async findPurchaseReceipt(orderId) {
@@ -398,16 +399,16 @@ export function createMemoryLicensesRepository(store: MemoryStore): LicensesRepo
         }));
     },
 
-    async issueLicenses({ count, tier, model, durationDays, generateKey }) {
+    async issueLicenses({ count, tier, durationDays, generateKey }) {
       return Array.from({ length: count }, () =>
-        insertLicense(null, null, tier, model, durationDays, generateKey),
+        insertLicense(null, null, tier, durationDays, generateKey),
       );
     },
 
-    async issueLicense({ userId, tier, model, durationDays, generateKey }) {
+    async issueLicense({ userId, tier, durationDays, generateKey }) {
       // Same FK invariant as licenses.user_id REFERENCES users (spec.md §4.10).
       if (userId !== null && !store.users.has(userId)) throw notFound('User');
-      return insertLicense(userId, null, tier, model, durationDays, generateKey);
+      return insertLicense(userId, null, tier, durationDays, generateKey);
     },
 
     async banLicense(id) {

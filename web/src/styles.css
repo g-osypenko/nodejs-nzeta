@@ -238,7 +238,7 @@ a {
 
 .hero-title {
   margin: 0;
-  max-width: 16ch;
+  max-width: 20ch; /* "Neural Zeta · AI CV tracking engine" in two lines */
   font-size: clamp(2.4rem, 6vw, 4.5rem);
   line-height: 1.05;
   letter-spacing: -0.02em;
@@ -251,6 +251,12 @@ a {
 
 .hero .button {
   animation: rise 0.9s 0.24s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
 }
 
 .scroll-cue {
@@ -1118,9 +1124,15 @@ button.link.danger {
   }
 }
 
-/* three model placeholders in one row, even in a narrow plan card */
+/* three model placeholders in one row, even in a narrow plan card; all included, nothing to pick */
 .service-grid.models {
   grid-template-columns: repeat(3, 1fr);
+  padding: 0;
+  list-style: none;
+}
+
+.service-grid.models .service-tile {
+  cursor: default;
 }
 
 /* --- admin page ---------------------------------------------------------------------------- */

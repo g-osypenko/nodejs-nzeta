@@ -24,7 +24,7 @@ type LoginCodeMessage = Parameters<Mailer['sendLoginCode']>[0];
 /** "123456" → "123 456": easier to read and type from a phone. */
 const spaced = (code: string): string => code.replace(/^(\d{3})(\d+)$/, '$1 $2');
 
-/** Plain-text letter, English then Ukrainian (the site's two languages). */
+/** Plain-text letter in English (owner 2026-12-10: Gmail translates it for the reader). */
 export function signInLetter(
   appBaseUrl: string,
   message: LoginCodeMessage,
@@ -40,19 +40,10 @@ export function signInLetter(
     `The code and the link work for ${minutes} minutes and only once.`,
     'If you did not try to sign in, ignore this letter: nobody can sign in without the code.',
     '',
-    '---',
-    '',
-    `Ваш код для входу: ${spaced(message.code)}`,
-    '',
-    `Або відкрийте посилання в тому самому браузері: ${link}`,
-    '',
-    `Код і посилання діють ${minutes} хв і лише один раз.`,
-    'Якщо ви не входили, просто проігноруйте лист: без коду ніхто не увійде.',
-    '',
   ].join('\n');
   return {
     to: message.email,
-    subject: `${message.code} — nzeta sign-in code / код для входу`,
+    subject: `${message.code} — nzeta sign-in code`,
     text,
   };
 }

@@ -75,16 +75,15 @@ export function PlansPage(): ReactElement {
   const [period, setPeriod] = useState<Period>(30);
   const [failure, setFailure] = useState<unknown>(null);
   const [buying, setBuying] = useState<string | null>(null);
-  // "Buy" opens a step in the card first: what the product includes (and a model for Ready Engine).
+  // "Buy" opens a step in the card first: what the product includes (every ready model for Ready Engine).
   const [step, setStep] = useState<Tier | null>(null);
-  const [model, setModel] = useState<string | null>(null);
   const reveal = useReveal();
 
   useEffect(() => {
     api.plans().then(setPlans).catch(setFailure);
   }, []);
 
-  const buy = async (planId: string, readyModel: string | null): Promise<void> => {
+  const buy = async (planId: string): Promise<void> => {
     if (user === null) {
       await navigate(`/login?next=${encodeURIComponent('/')}`);
       return;
@@ -93,7 +92,7 @@ export function PlansPage(): ReactElement {
     setFailure(null);
     try {
       // One key per click: a retried request (double click, flaky network) returns the same order.
-      const order = await api.createOrder(planId, crypto.randomUUID(), readyModel);
+      const order = await api.createOrder(planId, crypto.randomUUID());
       await navigate(`/orders/${order.id}`);
     } catch (e) {
       setFailure(e);
@@ -111,9 +110,15 @@ export function PlansPage(): ReactElement {
       <section className="hero">
         <h1 className="hero-title">{t.hero.title}</h1>
         <p className="lead">{t.hero.lead}</p>
-        <a href="#plans" className="button">
-          {t.hero.cta}
-        </a>
+        <div className="hero-actions">
+          <a href="#plans" className="button">
+            {t.hero.cta}
+          </a>
+          {/* GET /download → the current loader build (the same link as in the letters) */}
+          <a href="/download" className="button secondary" download>
+            {t.download}
+          </a>
+        </div>
         <span className="scroll-cue" aria-hidden="true">
           {t.hero.scroll}
         </span>
@@ -166,26 +171,16 @@ export function PlansPage(): ReactElement {
                     {tier === 'READY_ENGINE' ? (
                       <>
                         <p>{t.plans.readyIncludes}</p>
-                        <p className="muted small">{t.plans.pickModel}</p>
-                        <div
-                          className="service-grid models"
-                          role="group"
-                          aria-label={t.plans.pickModel}
-                        >
+                        <p className="muted small">{t.plans.allModels}</p>
+                        <ul className="service-grid models" aria-label={t.plans.allModels}>
                           {READY_MODELS.map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              aria-pressed={model === m.id}
-                              className={`service-tile${model === m.id ? ' selected' : ''}`}
-                              onClick={() => setModel(m.id)}
-                            >
+                            <li key={m.id} className="service-tile selected">
                               <img src={icon} alt="" className="service-logo" />
                               <span className="service-name">{m.id}</span>
                               <span className="service-meta">{t.plans.modelSoon}</span>
-                            </button>
+                            </li>
                           ))}
-                        </div>
+                        </ul>
                       </>
                     ) : (
                       <p className="warning">{t.plans.engineOnly}</p>
@@ -194,8 +189,8 @@ export function PlansPage(): ReactElement {
                       <button
                         type="button"
                         className="button"
-                        disabled={buying !== null || (tier === 'READY_ENGINE' && model === null)}
-                        onClick={() => void buy(plan.id, tier === 'READY_ENGINE' ? model : null)}
+                        disabled={buying !== null}
+                        onClick={() => void buy(plan.id)}
                       >
                         {buying === plan.id ? t.plans.buying : t.plans.toPayment}
                       </button>
@@ -214,10 +209,7 @@ export function PlansPage(): ReactElement {
                     type="button"
                     className="button"
                     disabled={buying !== null}
-                    onClick={() => {
-                      setStep(tier);
-                      setModel(null);
-                    }}
+                    onClick={() => setStep(tier)}
                   >
                     {t.plans.buy}
                   </button>

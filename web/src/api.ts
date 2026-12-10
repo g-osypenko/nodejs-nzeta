@@ -43,8 +43,6 @@ export interface Order {
   createdAt: string;
   paidAt: string | null;
   licenseKey: string | null;
-  /** Ready model of a Ready Engine order (OW, RW, AL); `null` for Engine. */
-  model: string | null;
   /** GET /orders/:id only: the crypto invoice to show while the order is PENDING. */
   crypto?: CryptoInvoice | null;
 }
@@ -54,8 +52,6 @@ export interface License {
   key: string;
   status: 'UNACTIVATED' | 'ACTIVE' | 'BANNED' | 'EXPIRED';
   tier: Tier;
-  /** Ready model the key brings (its prefix); `null` for Engine and admin-issued keys. */
-  model: string | null;
   hwid: string | null;
   durationDays: number;
   activatedAt: string | null;
@@ -268,11 +264,10 @@ export const api = {
   /** Same order and network → the same address and amount. */
   cryptoInvoice: (orderId: string, method: string): Promise<CryptoInvoice> =>
     request(`/orders/${orderId}/crypto`, { method: 'POST', body: { method } }),
-  /** `model`: the ready model for a Ready Engine plan; Engine takes none. */
-  createOrder: (planId: string, idempotencyKey: string, model: string | null): Promise<Order> =>
+  createOrder: (planId: string, idempotencyKey: string): Promise<Order> =>
     request('/orders', {
       method: 'POST',
-      body: model === null ? { planId } : { planId, model },
+      body: { planId },
       headers: { 'idempotency-key': idempotencyKey },
     }),
   order: (id: string): Promise<Order> => request(`/orders/${id}`),
@@ -286,19 +281,11 @@ export const api = {
     resetHwid: (id: string): Promise<License> =>
       request(`/admin/licenses/${id}/reset-hwid`, { method: 'POST' }),
     users: (email: string): Promise<AdminUser[]> => request(`/admin/users${query({ email })}`),
-    issue: (body: {
-      userId: string | null;
-      tier: Tier;
-      model: string | null;
-      durationDays: number;
-    }): Promise<License> => request('/admin/licenses', { method: 'POST', body }),
+    issue: (body: { userId: string | null; tier: Tier; durationDays: number }): Promise<License> =>
+      request('/admin/licenses', { method: 'POST', body }),
     /** Up to 100 keys without an owner at once. */
-    issueBatch: (body: {
-      count: number;
-      tier: Tier;
-      model: string | null;
-      durationDays: number;
-    }): Promise<License[]> => request('/admin/licenses/batch', { method: 'POST', body }),
+    issueBatch: (body: { count: number; tier: Tier; durationDays: number }): Promise<License[]> =>
+      request('/admin/licenses/batch', { method: 'POST', body }),
     extra: (minExtra: string): Promise<ExtraPayment[]> =>
       request(`/admin/payments/extra${query({ minExtra, limit: '100' })}`),
     refund: (

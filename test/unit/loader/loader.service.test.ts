@@ -14,6 +14,12 @@ import { DAY_MS, seedLicense } from '../../support/fixtures.js';
 
 const HWID_A = 'HWID-AAAA-1111';
 const HWID_B = 'HWID-BBBB-2222';
+/** Every successful handshake opens a session (contract §5). */
+const SESSION = {
+  sessionToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+  heartbeatSec: 30,
+  sessionTimeoutSec: 90,
+};
 
 async function errorCodeOf(promise: Promise<unknown>): Promise<string> {
   const error: unknown = await promise.then(
@@ -56,9 +62,9 @@ describe('loader.service handshake (memory repository)', () => {
     const again = await loader.handshake(license.key, HWID_A);
 
     expect(again).toEqual({
+      ...SESSION,
       action: 'AUTHENTICATED',
       tier: 'ENGINE',
-      model: null,
       expiresAt: bound.expiresAt,
     });
   });
@@ -70,6 +76,7 @@ describe('loader.service handshake (memory repository)', () => {
     const memory = createMemoryLoaderRepository(store);
     const calls = { find: 0, bind: 0 };
     const counting: LoaderRepository = {
+      ...memory,
       findByKey: (key) => (calls.find++, memory.findByKey(key)),
       bindHwid: (key, hwid, now) => (calls.bind++, memory.bindHwid(key, hwid, now)),
     };
@@ -150,7 +157,7 @@ describe('loader.service handshake (memory repository)', () => {
 
     const result = await loader.handshake(license.key, HWID_B);
 
-    expect(result).toEqual({ action: 'BOUND', tier: 'ENGINE', model: null, expiresAt });
+    expect(result).toEqual({ action: 'BOUND', tier: 'ENGINE', expiresAt, ...SESSION });
     expect(store.licenses.get(license.id)?.activatedAt).toEqual(activatedAt);
   });
 
@@ -171,11 +178,11 @@ describe('loader.service handshake (memory repository)', () => {
 
 describe('loader.service handshake — lost bind race (stub repository)', () => {
   const fresh: LoaderLicense = {
+    id: '00000000-0000-4000-8000-000000000001',
     key: 'APP-AAAA-BBBB-CCCC',
     hwid: null,
     status: 'UNACTIVATED',
     tier: 'ENGINE',
-    model: null,
     expiresAt: null,
   };
 
@@ -183,6 +190,7 @@ describe('loader.service handshake — lost bind race (stub repository)', () => 
   function racingRepo(afterRace: LoaderLicense | null): LoaderRepository {
     let reads = 0;
     return {
+      ...createMemoryLoaderRepository(createMemoryStore()),
       findByKey: async () => (reads++ === 0 ? fresh : afterRace),
       bindHwid: async () => null,
     };
@@ -202,9 +210,9 @@ describe('loader.service handshake — lost bind race (stub repository)', () => 
       repo: racingRepo({ ...fresh, hwid: HWID_A, status: 'ACTIVE', expiresAt: future }),
     });
     expect(await loader.handshake(fresh.key, HWID_A)).toEqual({
+      ...SESSION,
       action: 'AUTHENTICATED',
       tier: 'ENGINE',
-      model: null,
       expiresAt: future,
     });
   });
