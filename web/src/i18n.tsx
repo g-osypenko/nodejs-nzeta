@@ -10,12 +10,12 @@ import {
 } from 'react';
 
 /**
- * Interface language: Ukrainian and English. The choice is kept in localStorage (a per-visitor
- * convenience; without storage the page still works and falls back to the browser language).
- * Every string of the UI lives here — pages never hard-code text.
+ * Interface language: Ukrainian, Russian and English. The choice is kept in localStorage (a
+ * per-visitor convenience; without storage the page still works and falls back to the browser
+ * language). Every string of the UI lives here — pages never hard-code text.
  */
-export type Lang = 'uk' | 'en';
-export const LANGS: readonly Lang[] = ['uk', 'en'];
+export type Lang = 'uk' | 'ru' | 'en';
+export const LANGS: readonly Lang[] = ['uk', 'ru', 'en'];
 
 const uk = {
   locale: 'uk-UA',
@@ -616,17 +616,322 @@ const en: Messages = {
   },
 };
 
-const MESSAGES: Record<Lang, Messages> = { uk, en };
+const ru: Messages = {
+  locale: 'ru-RU',
+  nav: {
+    guides: 'Гайды',
+    plans: 'Тарифы',
+    licenses: 'Мои лицензии',
+    account: 'Кабинет',
+    signIn: 'Войти',
+    signOut: 'Выйти',
+    admin: 'Админка',
+  },
+  support: 'Поддержка',
+  supportNote: 'Вопросы, баги, идеи — пишите нам в Discord.',
+  langLabel: 'Язык',
+  hero: {
+    title: 'Neural Zeta · AI CV tracking engine',
+    lead: 'Покупаете ключ, запускаете программу — и она работает на вашем устройстве. Без паролей: вход кодом из почты.',
+    cta: 'Выбрать тариф',
+    scroll: 'Листайте',
+  },
+  showcase: {
+    soon: 'Видео с работой программы — скоро',
+  },
+  menu: {
+    title: 'Интерактивное меню',
+    soon: 'Здесь появится интерактивное меню — скоро',
+  },
+  plans: {
+    title: 'Тарифы',
+    lead: 'Лицензия привязывается к устройству (HWID) при первом запуске. Срок идёт от активации, а не от покупки.',
+    trialBefore: 'Хотите сначала попробовать?',
+    trialLink: 'Откройте тикет в нашем Discord',
+    trialAfter: '— и получите бесплатный ключ Ready Engine на 1 день.',
+    names: {
+      'engine-monthly': 'Engine · месяц',
+      'engine-quarterly': 'Engine · квартал',
+      'ready-monthly': 'Ready Engine · месяц',
+      'ready-quarterly': 'Ready Engine · квартал',
+      monthly: 'Месяц',
+      quarterly: 'Квартал',
+      yearly: 'Год',
+    },
+    tiers: { ENGINE: 'Engine', READY_ENGINE: 'Ready Engine' },
+    period: 'Срок',
+    month: 'Месяц',
+    quarter: 'Квартал',
+    perMonth: (price) => `≈ ${price} в месяц`,
+    save: (pct) => `выгода ${pct} %`,
+    days: (n) => `${n} дней после активации`,
+    lifetime: 'Навсегда',
+    soon: 'Скоро',
+    lifetimeNote: 'Одна оплата без продлений. Готовим условия.',
+    buy: 'Купить',
+    buying: 'Создаём заказ…',
+    readyIncludes:
+      'С Ready Engine вы получаете все наши готовые кастомные модели и возможность загружать свои.',
+    allModels: 'Входят все готовые модели, лоадер скачает их сам:',
+    modelSoon: 'скоро',
+    engineOnly:
+      'Вы покупаете только Engine, без готовых кастомных моделей: свои модели придётся принести самостоятельно.',
+    toPayment: 'Перейти к оплате',
+    back: 'Назад',
+  },
+  admin: {
+    title: 'Админка',
+    onlyAdmin: 'Эта страница только для администратора.',
+    tabs: {
+      orders: 'Заказы',
+      licenses: 'Ключи',
+      issue: 'Выдать ключ',
+      refunds: 'К возврату',
+    },
+    search: 'Найти',
+    searchOrders: 'Ключ или почта покупателя',
+    ownerEmail: 'Почта покупателя',
+    anyStatus: 'любое состояние',
+    empty: 'Ничего не найдено.',
+    colCreated: 'Создано',
+    colBuyer: 'Покупатель',
+    colPlan: 'Тариф',
+    colAmount: 'Сумма',
+    colStatus: 'Состояние',
+    colKey: 'Ключ',
+    colReceived: 'Поступило',
+    colOwner: 'Владелец',
+    colProduct: 'Продукт',
+    colDevice: 'Устройство (HWID)',
+    colValid: 'Действует до',
+    colActions: 'Действия',
+    colRefunded: 'возвращено',
+    orderStatus: {
+      PENDING: 'ждёт оплаты',
+      PAID: 'оплачено',
+      FAILED: 'не удалось',
+    },
+    open: 'Открыть',
+    close: 'Закрыть',
+    orderTitle: 'Заказ',
+    paidAt: 'оплачено',
+    license: 'Лицензия',
+    noLicense: 'Лицензии ещё нет: заказ не оплачен.',
+    invoices: 'Счета и транзакции',
+    noInvoices: 'Счетов нет.',
+    card: 'Карта',
+    remaining: 'осталось',
+    invoiceStatus: {
+      PAID: 'оплатил заказ',
+      EXTRA: 'к возврату',
+      AWAITING: 'ждёт',
+      PARTIAL: 'частично',
+      EXPIRED: 'просрочен',
+    },
+    ban: 'Заблокировать',
+    resetHwid: 'Сбросить HWID',
+    confirmBan: (key) => `Заблокировать ключ ${key}? Лоадер перестанет его принимать.`,
+    confirmReset: (key) =>
+      `Сбросить привязку ключа ${key}? Его можно будет активировать на другом устройстве, срок не изменится.`,
+    issueOwner: 'Кому',
+    noOwner: 'Без владельца',
+    noOwnerNote: 'ключи передадите сами; можно несколько сразу',
+    keysCount: (n) => `ключей: ${n}`,
+    chooseOwnerFirst: 'Сначала выберите, кому выдать ключ.',
+    days: 'Дней от активации',
+    issue: 'Выдать ключ',
+    issueMany: (n) => `Выдать ключей: ${n}`,
+    issued: 'Выдан ключ',
+    issuedMany: (n) => `Выдано ключей: ${n}`,
+    count: 'Сколько ключей (до 100)',
+    download: 'Скачать .txt',
+    refundsNote:
+      'Деньги, пришедшие на закрытый заказ или сверх суммы счёта. Вернули их со своего кошелька — отметьте здесь.',
+    minExtra: 'От суммы, USDT',
+    nothingToRefund: 'Возвращать нечего.',
+    toRefund: 'вернуть',
+    overpaid: 'переплата',
+    wholeAmount: 'всё полученное (лишний счёт)',
+    openOrder: 'открыть заказ',
+    txFrom: 'Транзакции (отправителя видно в блок-эксплорере):',
+    markRefunded: 'Отметить возврат',
+    refundAmount: (extra) => `Сумма (пусто = ${extra})`,
+    refundNote: 'Заметка, напр. txid возврата',
+    save: 'Сохранить',
+  },
+  loading: 'Загрузка…',
+  login: {
+    title: 'Вход',
+    email: 'Email',
+    code: 'Код из письма',
+    sent: (email) =>
+      `Мы отправили на ${email} письмо с кодом и ссылкой для входа. Код действует 10 минут.`,
+    send: 'Отправить код',
+    submit: 'Войти',
+    wait: 'Подождите…',
+    resendIn: (s) => `Отправить код ещё раз через ${s} с`,
+    resend: 'Отправить код ещё раз',
+    otherEmail: 'Другой email',
+    noPassword: 'Пароль не нужен. Если аккаунта ещё нет, мы его создадим.',
+    checkingLink: 'Проверяем ссылку…',
+    noToken: 'В ссылке нет кода входа. Откройте ссылку из письма ещё раз.',
+    newCode: 'Получить новый код',
+  },
+  download: 'Скачать лоадер',
+  licenses: {
+    title: 'Мои лицензии',
+    downloadHint:
+      'Запустите NeuralZeta_Loader.exe и введите ключ: он установит и запустит программу.',
+    empty: 'Лицензий ещё нет —',
+    choosePlan: 'выберите тариф',
+    key: 'Ключ',
+    tier: 'Тариф',
+    state: 'Состояние',
+    device: 'Устройство (HWID)',
+    activated: 'Активирована',
+    validUntil: 'Действует до',
+    afterActivation: (n) => `${n} дн. от активации`,
+    status: {
+      UNACTIVATED: 'не активирована',
+      ACTIVE: 'активна',
+      EXPIRED: 'просрочена',
+      BANNED: 'заблокирована',
+    },
+  },
+  order: {
+    title: 'Заказ',
+    summary: 'Тариф',
+    created: 'создан',
+    pending: 'ждёт оплаты',
+    payByCard: 'Оплатить картой',
+    cardNote: 'Visa, Mastercard, Apple Pay, Google Pay и другие.',
+    cardRegions:
+      'Карты принимают не во всех странах: сервисы с пометкой USA или EU/EEA — только для аккаунтов оттуда. Из России, Украины, Казахстана и большинства стран СНГ картой сейчас, скорее всего, не получится: оплатите криптой (USDT или USDC), купить её можно, например, на Binance P2P.',
+    cardAny: 'Visa / Mastercard',
+    cardTitle: 'Оплата картой',
+    cardChoose:
+      'Выберите платёжный сервис. У каждого своя комиссия, она уже входит в цену. Откроется страница сервиса.',
+    cardNone:
+      'Сейчас ни один платёжный сервис не принимает эту сумму. Оплатите криптой или попробуйте позже.',
+    cardStarted: (amount) =>
+      `Оплата картой начата: $${amount}. Если уже заплатили, ключ появится здесь, как только провайдер подтвердит оплату (обычно несколько минут).`,
+    cardAgain: 'Выбрать сервис ещё раз',
+    cardPartial: (received, amount) =>
+      `От провайдера поступило ${received} из $${amount}: этого мало, чтобы выдать ключ.`,
+    orCrypto: 'или криптой',
+    payHelp: 'Не получается оплатить? Поможем',
+    noCrypto: 'Нет крипты? Пошаговая инструкция: как купить USDT и оплатить',
+    payHelpLink: 'в Discord',
+    pendingNote:
+      'Выберите сеть и монету (USDT или USDC): покажем адрес и точную сумму. Ключ появится здесь сам.',
+    payWith: 'Сеть и монета',
+    paymentsOff: 'Оплата временно недоступна. Заказ сохранён: вернитесь сюда чуть позже.',
+    networkNames: {
+      trc20_usdt: 'TRON (TRC-20)',
+      bep20_usdt: 'BNB Chain (BEP-20)',
+      bep20_usdc: 'BNB Chain (BEP-20)',
+      polygon_usdt: 'Polygon',
+      polygon_usdc: 'Polygon',
+      sol_usdt: 'Solana',
+      sol_usdc: 'Solana',
+      ton_usdt: 'TON',
+    },
+    higherFee: 'выше комиссия',
+    tronNote:
+      'В TRON комиссия сети выше, чем в других (она уже в сумме), а меньше 10 USDT за раз провайдер не пересылает. Отправьте всю сумму одним переводом.',
+    tronTopUp:
+      'В TRON меньше 10 USDT за раз провайдер не пересылает. Если доплата меньше, напишите в поддержку с номером заказа — поможем.',
+    send: 'Отправьте ровно',
+    to: 'на адрес',
+    copy: 'Копировать',
+    copied: 'Скопировано',
+    onlyNetwork: (network, token) =>
+      `Только ${token} в сети ${network}. Другая монета или другая сеть не дойдут, даже если адрес подходит.`,
+    feesNote:
+      'В сумму уже входят комиссии платёжного провайдера и сети. Если биржа снимает комиссию за вывод из суммы, отправьте столько, чтобы дошло не меньше указанного; недостачу можно доплатить на тот же адрес.',
+    waiting: 'Ждём перевод… страница обновляется сама.',
+    validFor: (time) => `Сумма и адрес действительны ещё ${time}.`,
+    expired:
+      'Время на оплату истекло. Если вы уже отправили деньги, ничего не делайте: платёж зачтётся, как только сеть его подтвердит. Если нет, выберите сеть ещё раз, и мы покажем актуальную сумму.',
+    partial: (received, amount, token) => `Получено ${received} из ${amount} ${token}.`,
+    sendRest: 'Отправьте ещё',
+    sameAddress: 'на тот же адрес',
+    supportBefore: 'Если вы отправили полную сумму, а видите это сообщение, напишите',
+    supportLink: 'в поддержку в Discord',
+    supportAfter: (orderId) => `и укажите номер заказа: ${orderId}.`,
+    devPay: 'Локально (фейковый провайдер) оплату имитирует команда:',
+    refresh: 'Обновить состояние',
+    paid: 'оплачено',
+    yourKey: 'Ваш ключ:',
+    toLicenses: 'К моим лицензиям →',
+    failed: 'оплата не прошла',
+    retry: 'попробовать ещё раз',
+  },
+  notFound: { title: 'Страница не найдена', home: 'На главную' },
+  guides: {
+    title: 'Гайды',
+    list: 'Все гайды',
+    videoSoon: 'Видео появится здесь',
+    notFound: 'Такого гайда нет.',
+  },
+  account: {
+    title: 'Кабинет',
+    configsTitle: 'Мои конфиги',
+    configsLead:
+      'Загрузите .json конфига из программы, дайте ему название — и он будет доступен на любом вашем устройстве.',
+    file: 'Файл .json',
+    name: 'Название',
+    namePlaceholder: 'например, main-profile',
+    nameHint: 'Латиница, цифры, «-» и «_», до 64 символов.',
+    upload: 'Сохранить конфиг',
+    uploading: 'Сохраняем…',
+    saved: (name) => `Конфиг «${name}» сохранён.`,
+    badJson: 'Это не JSON: проверьте файл.',
+    noConfigs: 'Конфигов ещё нет.',
+    updated: 'обновлён',
+    download: 'Скачать',
+    remove: 'Удалить',
+    example: 'Пример конфига',
+    testCode: 'Тестовый код для входа на localhost: 1111-1111',
+  },
+  errors: {
+    offline: 'Нет связи с сервером. Попробуйте ещё раз.',
+    INVALID_CODE: 'Код неверный или устарел. Проверьте письмо или отправьте новый код.',
+    TOO_MANY_REQUESTS: 'Слишком много запросов кода. Подождите немного и попробуйте снова.',
+    VALIDATION_ERROR: 'Проверьте email и код: код состоит из 6 цифр.',
+    FORBIDDEN: 'Запрос отклонён. Обновите страницу и попробуйте ещё раз.',
+    UNAUTHENTICATED: 'Сессия завершилась — войдите снова.',
+    DB_UNAVAILABLE: 'Сервис временно недоступен. Попробуйте через минуту.',
+    NOT_FOUND: 'Не найдено.',
+    PLAN_NOT_AVAILABLE: 'Этот тариф сейчас не продаётся. Обновите страницу и выберите другой.',
+    PAYMENT_METHOD_UNAVAILABLE: 'Эта сеть сейчас не принимается. Выберите другую.',
+    PAYMENTS_UNAVAILABLE: 'Платёжный провайдер не отвечает. Попробуйте через минуту.',
+    MAIL_UNAVAILABLE: 'Не удалось отправить письмо. Попробуйте через минуту.',
+    ORDER_NOT_PAYABLE: 'Заказ уже закрыт. Обновите страницу.',
+    ORDER_PARTLY_PAID: 'На этот заказ уже пришла часть оплаты в другой сети. Доплатите туда же.',
+  },
+};
+
+const MESSAGES: Record<Lang, Messages> = { uk, ru, en };
 const STORAGE_KEY = 'nzeta.lang';
+
+function isLang(value: string | null): value is Lang {
+  return value !== null && (LANGS as readonly string[]).includes(value);
+}
 
 function initialLang(): Lang {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved === 'uk' || saved === 'en') return saved;
+    if (isLang(saved)) return saved;
   } catch {
     // storage blocked: fall through to the browser language
   }
-  return navigator.language.toLowerCase().startsWith('uk') ? 'uk' : 'en';
+  const browser = navigator.language.toLowerCase();
+  if (browser.startsWith('uk')) return 'uk';
+  // A Russian browser gets Russian, so nobody needs the browser page translator
+  // (it rewrites the DOM under React: translator-guard.ts).
+  if (browser.startsWith('ru')) return 'ru';
+  return 'en';
 }
 
 interface I18nState {
